@@ -294,4 +294,69 @@ class AppFlowTest {
         vm.setDnsHost("evil.com; reboot")
         assertEquals("dns.adguard-dns.com", vm.dnsHost.value)
     }
+
+    @Test fun autopilotDoesEverythingInsideTheRules() {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.start()
+        try {
+            val verdicts = org.json.JSONArray()
+            sampleAnalyses.forEach {
+                verdicts.put(
+                    org.json.JSONObject().put("package", it.pkg).put("appName", it.appName).put("whatItDoes", it.whatItDoes)
+                        .put("verdict", it.verdict).put("risk", it.risk).put("isAdOrTracker", it.isAdOrTracker)
+                        .put("suspectedMalware", it.suspectedMalware).put("sources", org.json.JSONArray())
+                )
+            }
+            // The model also tries to get critical packages removed: the rules must ignore that.
+            for (bad in listOf("com.android.systemui", "com.vendor.keyboard", "com.vendor.mystery")) {
+                verdicts.put(
+                    org.json.JSONObject().put("package", bad).put("appName", bad).put("whatItDoes", "x").put("verdict", "safe")
+                        .put("risk", "").put("isAdOrTracker", true).put("suspectedMalware", true).put("sources", org.json.JSONArray())
+                )
+            }
+            val body = org.json.JSONObject().put("stop_reason", "end_turn")
+                .put("content", org.json.JSONArray().put(org.json.JSONObject().put("type", "text").put("text", verdicts.toString())))
+                .put("usage", org.json.JSONObject().put("input_tokens", 10).put("output_tokens", 10))
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(body.toString()))
+            vm.apiBaseUrl = server.url("").toString().trimEnd('/')
+            vm.apiKeyOverride = "sk-ant-test"
+
+            vm.startAutopilot(optimize = true)
+            await("autopilot", 60_000) { vm.auto.value.stage == MainViewModel.AutoStage.DONE || vm.auto.value.stage == MainViewModel.AutoStage.FAILED }
+            assertEquals(vm.auto.value.error, MainViewModel.AutoStage.DONE, vm.auto.value.stage)
+            assertEquals(1, server.requestCount)
+
+            // Removed: exactly what the list would have pre-ticked.
+            val gone = phone.pkgs.values.filter { !it.installed }.map { it.name }.toSet()
+            assertEquals(setOf("com.miui.msa.global", "com.miui.analytics", "com.vendor.browser", "com.evil.cleaner"), gone)
+            assertTrue("caution, keep, own apps and locked packages stay", phone.pkgs.getValue("com.some.game").installed)
+            assertTrue(phone.pkgs.values.filter { it.name.startsWith("com.android") || it.name.startsWith("com.vendor.k") }.all { it.installed && it.enabled })
+            assertEquals("0.5", phone.settings["global window_animation_scale"])
+            assertEquals("hostname", phone.settings["global private_dns_mode"])
+            assertTrue(vm.work.value.failed.toString(), vm.work.value.failed.isEmpty())
+            assertTrue(java.io.File(vm.work.value.backupPath!!).exists())
+
+            // And all of it can be undone.
+            vm.dismissWork()
+            await("changes") { vm.changes.value.count { !it.reverted } == 9 }
+            vm.planRevert(vm.changes.value)
+            vm.confirmRevert()
+            finishWork()
+            assertTrue(phone.pkgs.values.all { it.installed && it.enabled })
+            assertEquals("1.0", phone.settings["global window_animation_scale"])
+            assertEquals("opportunistic", phone.settings["global private_dns_mode"])
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun autopilotRefusesWithoutConnectionOrKey() {
+        vm.startAutopilot(optimize = true)
+        assertEquals(MainViewModel.KEY_UNREADABLE, vm.auto.value.error)
+        ShizukuManager.setTestShell(null)
+        vm.apiKeyOverride = "k"
+        vm.startAutopilot(optimize = true)
+        assertEquals(MainViewModel.ERR_SHIZUKU, vm.auto.value.error)
+        assertTrue(phone.commands.isEmpty())
+    }
 }

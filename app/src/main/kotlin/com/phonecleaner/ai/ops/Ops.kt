@@ -9,7 +9,7 @@ import com.phonecleaner.ai.scan.Critical
 import com.phonecleaner.ai.scan.Parsers
 import com.phonecleaner.ai.shizuku.Shell
 import com.phonecleaner.ai.shizuku.ShellResult
-import com.phonecleaner.ai.shizuku.ShizukuManager
+import com.phonecleaner.ai.shizuku.ShellHub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -42,7 +42,7 @@ data class Planned(
 class Ops(
     private val backupDir: File,
     private val dao: AppDao,
-    private val shell: Shell = ShizukuManager,
+    private val shell: Shell = ShellHub,
 ) {
 
     private suspend fun sh(cmd: String): ShellResult {

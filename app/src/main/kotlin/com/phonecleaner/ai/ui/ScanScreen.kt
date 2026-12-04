@@ -21,7 +21,6 @@ import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
 import com.phonecleaner.ai.scan.AppInfo
 import com.phonecleaner.ai.scan.ScanResult
-import com.phonecleaner.ai.shizuku.ShizukuState
 import java.util.Locale
 
 @Composable
@@ -30,12 +29,12 @@ fun ScanScreen(vm: MainViewModel) {
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val step by vm.scanStep.collectAsStateWithLifecycle()
     val error by vm.scanError.collectAsStateWithLifecycle()
-    val shizuku by vm.shizukuState.collectAsStateWithLifecycle()
+    val shellReady by vm.shellReady.collectAsStateWithLifecycle()
     val steps = stringArrayResource(R.array.scan_steps)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(stringResource(R.string.scan_intro))
-        if (shizuku != ShizukuState.READY) {
+        if (!shellReady) {
             Text(
                 stringResource(R.string.need_shizuku),
                 Modifier.padding(top = 8.dp),
@@ -44,7 +43,7 @@ fun ScanScreen(vm: MainViewModel) {
         }
         Button(
             onClick = { vm.startScan() },
-            enabled = !scanning && shizuku == ShizukuState.READY,
+            enabled = !scanning && shellReady,
             modifier = Modifier.padding(top = 12.dp),
         ) { Text(stringResource(if (scan == null) R.string.scan_start else R.string.scan_again)) }
         if (scanning) {

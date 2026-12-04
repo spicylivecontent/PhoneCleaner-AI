@@ -4,6 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.phonecleaner.ai.shizuku.ShizukuManager
+import com.phonecleaner.ai.shizuku.ShellHub
+import com.phonecleaner.ai.adb.AdbManager
+import com.phonecleaner.ai.adb.AdbState
+import kotlinx.coroutines.flow.first
 import com.phonecleaner.ai.ai.ClaudeClient
 import com.phonecleaner.ai.ai.ClaudeException
 import com.phonecleaner.ai.ai.ClaudeModel
@@ -14,7 +18,6 @@ import com.phonecleaner.ai.data.Prefs
 import com.phonecleaner.ai.data.ChangeEntity
 import com.phonecleaner.ai.ops.Ops
 import com.phonecleaner.ai.ops.Planned
-import com.phonecleaner.ai.shizuku.ShizukuState
 import com.phonecleaner.ai.scan.AppInfo
 import com.phonecleaner.ai.scan.ScanResult
 import kotlinx.coroutines.CancellationException
@@ -45,14 +48,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         screen.value = s
     }
 
-    fun refreshShizuku() = ShizukuManager.refresh()
+    fun refreshShizuku() = ShizukuManager.retry()
+
+    // ---- The app's own connection (wireless debugging) ----
+    val adbState = AdbManager.state
+    val adbDetail = AdbManager.detail
+
+    /** True when commands can be run, through the built-in connection or Shizuku. */
+    val shellReady = combine(AdbManager.state, ShizukuManager.state) { _, _ -> ShellHub.isReady() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShellHub.isReady())
+
+    private var adbJob: Job? = null
+
+    /** Tries to connect. With [quiet] it does nothing if a connection attempt is already under way or done. */
+    fun connectAdb(port: Int? = null, quiet: Boolean = false) {
+        if (adbJob?.isActive == true) return
+        if (quiet && (ShellHub.isReady() || adbState.value == AdbState.NEEDS_PAIRING)) return
+        adbJob = viewModelScope.launch { AdbManager.connect(port) }
+    }
+
+    fun pairAdb(port: Int, code: String) {
+        if (adbJob?.isActive == true) return
+        adbJob = viewModelScope.launch { AdbManager.pair(port, code.filter { it.isDigit() }) }
+    }
 
     fun requestShizukuPermission() = ShizukuManager.requestPermission()
 
     fun testShell() {
         viewModelScope.launch {
             shellTest.value = try {
-                ShizukuManager.exec("id").output
+                ShellHub.exec("id").output
             } catch (t: Throwable) {
                 t.message ?: t.javaClass.simpleName
             }
@@ -185,7 +210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val swedish = java.util.Locale.getDefault().language == "sv"
         researchJob = viewModelScope.launch {
             try {
-                val key = withContext(Dispatchers.IO) { prefs.apiKey() }
+                val key = apiKeyOverride ?: withContext(Dispatchers.IO) { prefs.apiKey() }
                 if (key == null) {
                     research.value = ResearchState(error = KEY_UNREADABLE, errorKind = ClaudeException.Kind.BAD_KEY)
                     return@launch
@@ -301,10 +326,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val work = MutableStateFlow(WorkState())
 
-    fun planClean() {
-        val sel = selected.value
-        val plan = rows.value.filter { it.selectable && it.app.pkg in sel }
+    private fun cleanPlan(packages: Set<String>): List<Planned> =
+        rows.value.filter { it.selectable && it.app.pkg in packages }
             .map { Planned(Ops.UNINSTALL, it.app.pkg, it.app.label, detail = if (it.app.isSystem) "" else "user") }
+
+    fun planClean() {
+        val plan = cleanPlan(selected.value)
         if (plan.isNotEmpty()) pendingPlan.value = plan
     }
 
@@ -313,7 +340,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         it.selectable && (it.app.suspicious || it.analysis?.isAdOrTracker == true || it.analysis?.suspectedMalware == true)
     }.map { it.app }
 
-    fun planOptimize(animations: Boolean, dns: Boolean, overlay: Boolean, background: Boolean) {
+    private fun optimizePlan(animations: Boolean, dns: Boolean, overlay: Boolean, background: Boolean, skip: Set<String> = emptySet()): List<Planned> {
         val plan = ArrayList<Planned>()
         if (animations) for (key in listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")) {
             plan += Planned(Ops.SETTING, "global $key", key, newValue = "0.5")
@@ -323,10 +350,86 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             plan += Planned(Ops.SETTING, "global private_dns_mode", "private_dns_mode", newValue = "hostname")
         }
         for (app in flaggedApps()) {
+            if (app.pkg in skip) continue
             if (overlay && app.overlay) plan += Planned(Ops.APPOP, app.pkg, app.label, "SYSTEM_ALERT_WINDOW", "deny")
             if (background) plan += Planned(Ops.APPOP, app.pkg, app.label, "RUN_ANY_IN_BACKGROUND", "ignore")
         }
+        return plan
+    }
+
+    fun planOptimize(animations: Boolean, dns: Boolean, overlay: Boolean, background: Boolean) {
+        val plan = optimizePlan(animations, dns, overlay, background)
         if (plan.isNotEmpty()) pendingPlan.value = plan
+    }
+
+    // ---- Autopilot: the AI does everything, inside the fixed rules ----
+    enum class AutoStage { IDLE, SCAN, RESEARCH, CLEAN, DONE, FAILED }
+
+    data class AutoState(val stage: AutoStage = AutoStage.IDLE, val error: String? = null, val planned: Int = 0) {
+        val running get() = stage == AutoStage.SCAN || stage == AutoStage.RESEARCH || stage == AutoStage.CLEAN
+    }
+
+    val auto = MutableStateFlow(AutoState())
+    private var autoJob: Job? = null
+
+    /**
+     * One confirmation, then: scan, research, remove everything the rules allow
+     * (exactly what the review list would pre-tick) and optionally optimise.
+     * It goes through the same guarded, logged and undoable operations as the manual steps.
+     */
+    fun startAutopilot(optimize: Boolean) {
+        if (auto.value.running || scanning.value || research.value.running || work.value.running) return
+        shellProblem()?.let {
+            auto.value = AutoState(AutoStage.FAILED, it)
+            return
+        }
+        if (apiKeyOverride == null && !prefs.hasApiKey()) {
+            auto.value = AutoState(AutoStage.FAILED, KEY_UNREADABLE)
+            return
+        }
+        auto.value = AutoState(AutoStage.SCAN)
+        autoJob = viewModelScope.launch {
+            try {
+                startScan()
+                scanning.first { !it }
+                scanError.value?.let {
+                    auto.value = AutoState(AutoStage.FAILED, it)
+                    return@launch
+                }
+                auto.value = AutoState(AutoStage.RESEARCH)
+                startResearch()
+                research.first { !it.running }
+                research.value.error?.let {
+                    auto.value = AutoState(AutoStage.FAILED, it)
+                    return@launch
+                }
+                // Wait until the list reflects everything the research stored.
+                val stored = dao.analysesNow().size
+                analyses.first { it.size >= stored }
+                rows.first { list -> list.count { it.analysis != null } >= minOf(stored, list.size) || stored == 0 }
+                overrides.value = emptyMap()
+                val remove = rows.value.filter { it.defaultChecked }.map { it.app.pkg }.toSet()
+                val plan = cleanPlan(remove) +
+                    if (optimize) optimizePlan(animations = true, dns = true, overlay = true, background = true, skip = remove) else emptyList()
+                if (plan.isEmpty()) {
+                    auto.value = AutoState(AutoStage.DONE)
+                    return@launch
+                }
+                auto.value = AutoState(AutoStage.CLEAN, planned = plan.size)
+                pendingPlan.value = plan
+                confirmPlan()
+                work.first { it.visible && !it.running }
+                auto.value = AutoState(AutoStage.DONE, error = work.value.error, planned = plan.size)
+            } catch (e: CancellationException) {
+                auto.value = AutoState()
+                throw e
+            }
+        }
+    }
+
+    fun cancelAutopilot() {
+        autoJob?.cancel()
+        cancelResearch()
     }
 
     fun cancelPlan() {
@@ -349,8 +452,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * user (uid 2000). If Shizuku was started with root, the app refuses.
      */
     private fun shellProblem(): String? = when {
-        shizukuState.value != ShizukuState.READY -> ERR_SHIZUKU
-        shizukuUid.value != 2000 -> ERR_ROOT
+        !ShellHub.isReady() -> ERR_SHIZUKU
+        ShellHub.uid() != 2000 -> ERR_ROOT
         else -> null
     }
 
@@ -469,6 +572,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Overridden in tests to point at a local server. */
     @androidx.annotation.VisibleForTesting
     var apiBaseUrl: String = "https://api.anthropic.com"
+
+    /** Used in tests, where the Android Keystore does not exist. */
+    @androidx.annotation.VisibleForTesting
+    var apiKeyOverride: String? = null
 
     companion object {
         const val BATCH_SIZE = 15

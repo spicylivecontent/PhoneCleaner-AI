@@ -24,9 +24,13 @@ android {
     defaultConfig {
         applicationId = "com.phonecleaner.ai"
         minSdk = 30
-        targetSdk = 37
+        // Android 16. Targeting 17 would put the app under the new local-network
+        // restrictions, which affect finding and reaching the phone's own ADB port.
+        targetSdk = 36
         versionCode = buildMinutes
         versionName = "1.0.$buildMinutes"
+        // Phones are ARM; leaving out x86 keeps the download small.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -68,6 +72,8 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            // The Android build of Conscrypt has no native library on the build machine.
+            all { it.systemProperty("robolectric.conscryptMode", "OFF") }
         }
     }
 
@@ -97,6 +103,11 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+
+    // Built-in ADB client (wireless debugging), so no helper app is needed.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
 
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")

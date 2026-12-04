@@ -5,3 +5,10 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Built-in ADB client: TLS provider and pairing are looked up by reflection.
+-keep class org.conscrypt.** { *; }
+-keep class io.github.muntashirakon.** { *; }
+-dontwarn javax.naming.**
+-dontwarn com.android.org.conscrypt.**
+-dontwarn org.apache.harmony.xnet.provider.jsse.**

@@ -71,13 +71,17 @@ class UiSmokeTest {
         rule.waitForIdle()
 
         // Start page without Shizuku: explains how to start it.
-        rule.onNodeWithText(str(R.string.shizuku_title)).assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.shizuku_get)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.conn_title)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.conn_pair_start)).assertIsDisplayed()
+        rule.onNodeWithText("▸ " + str(R.string.conn_manual)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.conn_pair_button)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.auto_title)).performScrollTo().assertIsDisplayed()
 
         phone = samplePhone(ApplicationProvider.getApplicationContext())
         ShizukuManager.setTestShell(phone)
         waitFor("shizuku ready") { rule.onAllNodesWithText(str(R.string.shizuku_test)).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText(str(R.string.shizuku_test)).performClick()
+        rule.onNodeWithText(str(R.string.conn_ready_shizuku)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.shizuku_test)).performScrollTo().performClick()
         waitFor("id output") { rule.onAllNodesWithText("uid=2000(shell) gid=2000(shell)").fetchSemanticsNodes().isNotEmpty() }
 
         // Scan screen: run the scan from its button.

@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
-enum class ShizukuState { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, CONNECTING, READY }
+enum class ShizukuState { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, CONNECTING, READY, FAILED }
 
 data class ShellResult(val exitCode: Int, val output: String) {
     val ok get() = exitCode == 0
@@ -41,6 +41,13 @@ object ShizukuManager : Shell {
 
     @Volatile private var service: IShellService? = null
     @Volatile private var bound = false
+    @Volatile private var failed = false
+
+    /** Try the Shizuku service again after it failed to start. */
+    fun retry() {
+        failed = false
+        refresh()
+    }
     private lateinit var appContext: Context
 
     private val userServiceArgs by lazy {
@@ -113,6 +120,10 @@ object ShizukuManager : Shell {
             _state.value = ShizukuState.READY
             return
         }
+        if (failed) {
+            _state.value = ShizukuState.FAILED
+            return
+        }
         _state.value = ShizukuState.CONNECTING
         if (!bound) {
             bound = true
@@ -121,6 +132,15 @@ object ShizukuManager : Shell {
                     bound = false
                     _state.value = ShizukuState.NOT_RUNNING
                 }
+            // On some phones Shizuku never manages to start the service and never says so.
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (service == null && _state.value == ShizukuState.CONNECTING) {
+                    runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+                    bound = false
+                    failed = true
+                    _state.value = ShizukuState.FAILED
+                }
+            }, 12_000)
         }
     }
 

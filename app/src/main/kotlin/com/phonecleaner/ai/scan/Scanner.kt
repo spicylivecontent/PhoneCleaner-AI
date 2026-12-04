@@ -13,7 +13,7 @@ import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
 import com.phonecleaner.ai.BuildConfig
 import com.phonecleaner.ai.shizuku.Shell
-import com.phonecleaner.ai.shizuku.ShizukuManager
+import com.phonecleaner.ai.shizuku.ShellHub
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * Step 1: collects information about the phone. Everything here is read-only:
  * only "list", "get", "query" and "dumpsys" commands are used.
  */
-class Scanner(private val context: Context, private val shell: Shell = ShizukuManager) {
+class Scanner(private val context: Context, private val shell: Shell = ShellHub) {
 
     private val knownStores = setOf(
         "com.android.vending", "com.xiaomi.mipicks", "com.xiaomi.market", "com.xiaomi.discover",

@@ -12,7 +12,7 @@ Android-app som skannar telefonen den körs på, låter Claude (med webbsökning
 4. **Rensa / Optimera** – backup-fil först, sedan bekräftelse med exakta kommandon, sedan körning. Logg över allt.
 5. **Återställ** – ångra en ändring i taget eller allt.
 
-Appen använder [Shizuku](https://shizuku.rikka.app/) (shell-rättigheter, ingen root). API-nyckeln skrivs in i appen, krypteras med Android Keystore och finns aldrig i repot.
+Appen har en egen inbyggd anslutning till telefonen via Trådlös felsökning (samma rättigheter som adb, ingen root, ingen hjälpapp). Om [Shizuku](https://shizuku.rikka.app/) råkar vara igång kan den användas i stället. **Autopilot** låter AI:n göra alla steg själv efter en enda bekräftelse, inom samma fasta regler. API-nyckeln skrivs in i appen, krypteras med Android Keystore och finns aldrig i repot.
 
 ## Bygge och nedladdning
 

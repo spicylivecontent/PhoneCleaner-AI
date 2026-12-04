@@ -28,7 +28,6 @@ import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
 import com.phonecleaner.ai.Screen
 import com.phonecleaner.ai.ops.Ops
-import com.phonecleaner.ai.shizuku.ShizukuState
 
 @Composable
 private fun Option(checked: Boolean, onChange: (Boolean) -> Unit, title: String, info: String, enabled: Boolean = true) {
@@ -50,7 +49,7 @@ fun OptimizeScreen(vm: MainViewModel) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val changes by vm.changes.collectAsStateWithLifecycle()
     val dns by vm.dnsHost.collectAsStateWithLifecycle()
-    val shizuku by vm.shizukuState.collectAsStateWithLifecycle()
+    val shellReady by vm.shellReady.collectAsStateWithLifecycle()
     var animations by rememberSaveable { mutableStateOf(false) }
     var useDns by rememberSaveable { mutableStateOf(false) }
     var overlay by rememberSaveable { mutableStateOf(false) }
@@ -63,7 +62,7 @@ fun OptimizeScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(stringResource(R.string.optimize_intro))
-        if (shizuku != ShizukuState.READY) {
+        if (!shellReady) {
             Text(stringResource(R.string.need_shizuku), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
         }
         SectionCard(stringResource(R.string.optimize_choose)) {
@@ -94,7 +93,7 @@ fun OptimizeScreen(vm: MainViewModel) {
             )
             Button(
                 onClick = { vm.planOptimize(animations, useDns, overlay, background) },
-                enabled = shizuku == ShizukuState.READY && (animations || useDns || overlay || background),
+                enabled = shellReady && (animations || useDns || overlay || background),
                 modifier = Modifier.padding(top = 8.dp),
             ) { Text(stringResource(R.string.optimize_review)) }
         }
