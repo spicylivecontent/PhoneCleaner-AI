@@ -33,22 +33,9 @@ För att ta bort appar behövs shell-rättigheter (ingen root). Appen använder 
 
 Varje push till `main` bygger en signerad APK med GitHub Actions och publicerar den som en **GitHub Release**. Öppna repots sida i mobilens webbläsare → **Releases** → ladda ner `PhoneCleanerAI.apk`.
 
-Bygget kräver fyra *repository secrets* (Settings → Secrets and variables → Actions → New repository secret):
+Bygget kräver en *repository secret* med namnet `SIGNING_KEY`: Settings → Secrets and variables → Actions → **New repository secret**. Värdet är base64 av `<lösenord>:<base64 av nyckelfilen>`, allt på en rad.
 
-| Namn | Värde |
-| --- | --- |
-| `KEYSTORE_BASE64` | signeringsnyckeln (PKCS12) som base64 |
-| `KEYSTORE_PASSWORD` | lösenordet till nyckelfilen |
-| `KEY_ALIAS` | `phonecleaner` |
-| `KEY_PASSWORD` | samma som `KEYSTORE_PASSWORD` |
-
-Samma nyckel måste användas varje gång, annars går appen inte att uppdatera utan att avinstalleras först. Nyckeln och lösenordet ska aldrig checkas in.
-
-### Lägga in secrets från mobilen
-
-1. Öppna `github.com/<ägare>/<repo>/settings/secrets/actions` i webbläsaren (välj "Datorversion"/"Desktop site" om sidan inte visas).
-2. Tryck **New repository secret**, skriv namnet exakt som i tabellen, klistra in värdet, tryck **Add secret**.
-3. Upprepa för alla fyra.
+Samma nyckel måste användas varje gång, annars går appen inte att uppdatera utan att avinstalleras först. Nyckeln ska aldrig checkas in.
 
 ## Bygga lokalt
 

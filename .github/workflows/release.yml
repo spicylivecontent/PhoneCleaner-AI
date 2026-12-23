@@ -18,16 +18,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check signing secrets
+      # One secret holds everything: base64 of "<password>:<base64 of the PKCS12 key file>".
+      - name: Read signing key
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
-            echo "::error::Missing secrets. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD under Settings > Secrets and variables > Actions."
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Missing secret. Add SIGNING_KEY under Settings > Secrets and variables > Actions."
             exit 1
           fi
+          plain="$(printf '%s' "$SIGNING_KEY" | tr -d ' \n\r' | base64 -d)"
+          password="${plain%%:*}"
+          echo "::add-mask::$password"
+          printf '%s' "${plain#*:}" | base64 -d > "$RUNNER_TEMP/release.p12"
+          keytool -list -keystore "$RUNNER_TEMP/release.p12" -storepass "$password" -alias phonecleaner > /dev/null \
+            || { echo "::error::SIGNING_KEY is not complete. Copy the whole line and try again."; exit 1; }
+          echo "KEYSTORE_PASSWORD=$password" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -41,18 +47,9 @@ jobs:
       - name: Install Android platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null || echo "::warning::Could not preinstall the platform; Gradle will try to download it."
 
-      - name: Decode keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/release.p12"
-
       - name: Build signed release APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          export KEYSTORE_FILE="$RUNNER_TEMP/release.p12"
+          export KEYSTORE_FILE="$RUNNER_TEMP/release.p12" KEY_ALIAS=phonecleaner KEY_PASSWORD="$KEYSTORE_PASSWORD"
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk PhoneCleanerAI.apk
 
