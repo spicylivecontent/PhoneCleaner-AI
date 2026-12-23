@@ -276,7 +276,7 @@
     <string name="control_run">Låt Claude göra det…</string>
     <string name="control_presets">Färdiga uppdrag</string>
     <string name="control_rules_title">Regler som alltid gäller</string>
-    <string name="control_rules">• Bank-, id-, lösenords-, foto- och filappar läses eller öppnas aldrig.\n• Fabriksåterställning, upplåsning av bootloader och köp är spärrade.\n• Lösenord och PIN-koder skrivs aldrig in.\n• Att radera, skicka, ringa, installera, ändra konton och starta om kräver ditt ja varje gång.\n• Varje steg loggas.\n\nReglerna känner igen svenska och engelska texter. Om telefonen har ett annat språk: titta på medan Claude arbetar.</string>
+    <string name="control_rules">• Bank-, id-, lösenords-, foto- och filappar läses eller öppnas aldrig, och inte heller aviseringsfältet.\n• Fabriksåterställning, upplåsning av bootloader och köp är spärrade.\n• Lösenord och PIN-koder skrivs aldrig in.\n• Att radera, skicka, ringa, installera, ändra konton och starta om kräver ditt ja varje gång.\n• Varje steg loggas.\n\nReglerna känner igen svenska och engelska texter. Om telefonen har ett annat språk: titta på medan Claude arbetar.</string>
     <string name="control_steps">Steg (%1$d)</string>
     <string name="control_start_text">Claude kommer nu att styra telefonen själv. Texten på skärmen skickas till Claude API medan den arbetar.\n\nLåt telefonen vara olåst och rör den inte, utom för att trycka Stopp eller svara på en fråga.\n\nDet kostar API-pengar, högst cirka %1$s för det här uppdraget.</string>
     <string name="task_everything">Fixa alla inställningar</string>
@@ -310,4 +310,16 @@
     <string name="settings_budget">Kostnadstak per uppdrag</string>
     <string name="settings_budget_info">Claude slutar styra telefonen när ett uppdrag har kostat ungefär så här mycket (USD).</string>
     <string name="settings_language_button">Byt språk</string>
+    <string name="control_over">%1$s: avslutat</string>
+    <string name="control_undo_pending">Kontrollerar vilka inställningar som ändrades. Om anslutningen är borta görs det nästa gång appen ansluter.</string>
+    <string name="work_alerts">Claude behöver dig</string>
+    <string name="work_unlock">Lås upp telefonen</string>
+    <string name="work_unlock_text">Claude fortsätter när telefonen är upplåst.</string>
+    <string name="auto_bar_research">Claude undersöker dina appar…</string>
+    <string name="auto_takeover">Claude tar över skärmen om %1$d s</string>
+    <string name="setup_xiaomi">Xiaomi-behörighet</string>
+    <string name="setup_xiaomi_info">Xiaomi-telefoner: tillåt också ”Öppna nya fönster när appen körs i bakgrunden”, annars hittar Claude långsammare fram.</string>
+    <string name="private_title">Privata appar</string>
+    <string name="private_info">De här ser eller öppnar Claude aldrig. Bank-, id-, lösenords-, foto- och filappar ingår alltid. Lägg till andra, till exempel dina meddelanden.</string>
+    <string name="private_choose">Välj appar</string>
 </resources>

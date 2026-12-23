@@ -12,7 +12,22 @@ Android-app som skannar telefonen den körs på, låter Claude (med webbsökning
 4. **Rensa / Optimera** – backup-fil först, sedan bekräftelse med exakta kommandon, sedan körning. Logg över allt.
 5. **Återställ** – ångra en ändring i taget eller allt.
 
-Appen har en egen inbyggd anslutning till telefonen via Trådlös felsökning (samma rättigheter som adb, ingen root, ingen hjälpapp). Om [Shizuku](https://shizuku.rikka.app/) råkar vara igång kan den användas i stället. **Autopilot** låter AI:n göra alla steg själv efter en enda bekräftelse, inom samma fasta regler. API-nyckeln skrivs in i appen, krypteras med Android Keystore och finns aldrig i repot.
+Allt görs på samma telefon. Ingen dator, ingen andra telefon och ingen hjälpapp behövs.
+
+## Claude styr telefonen
+
+Appen har en tillgänglighetstjänst som låter Claude läsa skärmen och trycka, bläddra och skriva. Den arbetar bara medan ett uppdrag du startat pågår, och en stoppknapp syns hela tiden. Fasta regler i koden (`control/Guard.kt`) gäller oavsett vad Claude försöker:
+
+- Bank-, id-, lösenords-, foto- och filappar, aviseringsfältet och appar du själv märkt som privata läses eller öppnas aldrig.
+- Fabriksåterställning, upplåsning av bootloader, köp och inmatning av lösenord och koder är spärrade.
+- Att radera, skicka, ringa, installera, ändra konton, ge behörigheter och starta om kräver ditt ja varje gång.
+- Varje steg loggas. Med anslutning jämförs systeminställningarna före och efter, så att ändringar kan ångras. Ändringar inne i appar kan inte ångras automatiskt.
+
+Reglerna känner igen svenska och engelska texter.
+
+## Anslutning
+
+För att ta bort appar behövs shell-rättigheter (ingen root). Appen använder telefonens egen Trådlösa felsökning. Claude kan slå på den, och appen läser parkopplingskoden från skärmen och ansluter själv. [Shizuku](https://shizuku.rikka.app/) kan användas i stället om det redan är igång. API-nyckeln skrivs in i appen, krypteras med Android Keystore och finns aldrig i repot.
 
 ## Bygge och nedladdning
 

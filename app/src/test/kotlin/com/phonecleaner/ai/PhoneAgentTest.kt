@@ -36,7 +36,7 @@ class FakeScreens : PhoneControl {
         else switches.entries.mapIndexed { i, (l, on) -> UiElement(i + 1, pkg, "switch", l, Box(0, i * 100, 720, i * 100 + 100), true, checked = on) },
         720, 1600,
     )
-    override suspend fun screenshot() = Shot(byteArrayOf(1, 2, 3), 360, 800)
+    override suspend fun screenshot() = Shot(byteArrayOf(1, 2, 3), 360, 800, 2.0)
     override suspend fun click(e: UiElement, long: Boolean): Boolean {
         done += "click ${e.label}"
         onTap(e.label)
@@ -44,7 +44,7 @@ class FakeScreens : PhoneControl {
         return true
     }
     override suspend fun tap(x: Int, y: Int): Boolean { done += "tap $x,$y"; return true }
-    override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): Boolean { done += "swipe"; return true }
+    override suspend fun scroll(area: UiElement?, direction: String): Boolean { done += "scroll $direction"; return true }
     override suspend fun type(e: UiElement, text: String, submit: Boolean): Boolean { done += "type $text"; return true }
     override suspend fun press(key: String): Boolean { done += key; if (key == "home") pkg = "com.miui.home"; return true }
     override suspend fun openApp(pkg: String): Boolean { done += "open $pkg"; this.pkg = pkg; return true }
@@ -71,16 +71,17 @@ class PhoneAgentTest {
     private val phone = FakeScreens()
     private val asked = ArrayList<String>()
     private val logged = ArrayList<String>()
-    private var answer = false
+    private var answer: Boolean? = false
+    private var changeDuringQuestion: () -> Unit = {}
     private val ui = object : AgentUi {
         override fun status(text: String) {}
         override fun cost(usd: Double) {}
         override suspend fun log(text: String, ok: Boolean) { logged += text }
-        override suspend fun confirm(action: String, reason: Guard.Reason): Boolean { asked += "$reason $action"; return answer }
+        override suspend fun confirm(action: String, reason: Guard.Reason): Boolean? { asked += "$reason $action"; changeDuringQuestion(); return answer }
         override suspend fun ask(question: String) = "ja"
     }
 
-    @Before fun start() = server.start()
+    @Before fun start() { server.start(); Guard.extraPrivate = emptySet(); Guard.privateLabels = emptySet() }
     @After fun stop() = server.shutdown()
 
     private fun agent(budget: Double = 5.0, direct: (suspend (String, String) -> Boolean)? = null, steps: Int = 50) = PhoneAgent(
@@ -131,7 +132,8 @@ class PhoneAgentTest {
         enqueue(
             Turns.call("open_settings", "page" to "main"),
             Turns.call("tap", "element" to 2),                       // factory reset
-            Turns.call("tap_point", "x" to 100, "y" to 150),         // the same row by coordinates
+            Turns.call("look", "screenshot" to true),
+            Turns.call("tap_point", "x" to 100, "y" to 75),          // the same row by coordinates
             Turns.call("tap", "element" to 3),                       // clear data: user says no
             Turns.call("open_app", "package" to "com.bankid.bus"),
             Turns.call("open_app", "package" to "x; reboot"),
@@ -144,22 +146,20 @@ class PhoneAgentTest {
         assertEquals(listOf("DELETE Trycka på \"Rensa data\""), asked)
         val b = bodies()
         assertTrue(lastResult(b[2]).getBoolean("is_error") && lastResult(b[2]).getString("content").contains("FACTORY_RESET"))
-        assertTrue(lastResult(b[3]).getString("content").contains("FACTORY_RESET"))
-        assertTrue(lastResult(b[4]).getString("content").contains("said no"))
-        assertTrue(lastResult(b[5]).getString("content").contains("PRIVATE_APP"))
-        assertFalse("private apps are not even listed", lastResult(b[7]).toString().contains("bankid"))
-        assertTrue(lastResult(b[8]).getString("content").contains("allowed list"))
+        assertTrue(lastResult(b[4]).getString("content").contains("FACTORY_RESET"))
+        assertTrue(lastResult(b[5]).getString("content").contains("said no"))
+        assertTrue(lastResult(b[6]).getString("content").contains("PRIVATE_APP"))
+        assertFalse("private apps are not even listed", lastResult(b[8]).toString().contains("bankid"))
+        assertTrue(lastResult(b[9]).getString("content").contains("allowed list"))
     }
 
     @Test fun privateScreensAreNeverSent() = runBlocking {
         phone.onTap = { phone.pkg = "com.miui.gallery" }
-        enqueue(Turns.call("open_settings", "page" to "main"), Turns.call("tap", "element" to 1), Turns.call("look", "screenshot" to true), Turns.call("tap", "element" to 1), Turns.done(""))
+        enqueue(Turns.call("open_settings", "page" to "main"), Turns.call("tap", "element" to 1), Turns.done(""))
         agent().run("x")
-        val b = bodies()
-        val hidden = lastResult(b[2]).toString()
-        assertTrue(hidden.contains("hidden") && !hidden.contains("rekommendationer"))
-        assertFalse(b[3].toString().contains("\"image\""))
-        assertEquals(1, phone.done.count { it.startsWith("click") })
+        val left = lastResult(bodies()[2]).toString()
+        assertTrue(left, left.contains("private app") && left.contains("com.miui.home") && !left.contains("rekommendationer"))
+        assertEquals("the private app is left at once", listOf("home", "settings main", "click Få rekommendationer", "home"), phone.done)
     }
 
     @Test fun screenshotCoordinatesAreScaledToTheScreen() = runBlocking {
@@ -170,6 +170,16 @@ class PhoneAgentTest {
         assertEquals("image", img.getString("type"))
         assertEquals("AQID", img.getJSONObject("source").getString("data"))
         assertTrue(phone.done.toString(), "tap 200,50" in phone.done)
+    }
+
+    @Test fun aTapIsDroppedWhenTheScreenChangedMeanwhile() = runBlocking {
+        answer = true
+        enqueue(Turns.call("open_settings", "page" to "main"), Turns.call("look", "screenshot" to true), Turns.call("tap_point", "x" to 100, "y" to 125), Turns.done(""))
+        // While the user reads the question, the row at that spot turns into something else.
+        changeDuringQuestion = { phone.switches.remove("Rensa data"); phone.switches["Fabriksåterställning av nätverk"] = false }
+        agent().run("x")
+        assertEquals(1, asked.size)
+        assertTrue(phone.done.toString(), phone.done.none { it.startsWith("tap") })
     }
 
     @Test fun approvedStepIsCarriedOut() = runBlocking {

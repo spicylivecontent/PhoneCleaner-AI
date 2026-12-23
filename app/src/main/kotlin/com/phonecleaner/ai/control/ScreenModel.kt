@@ -24,12 +24,16 @@ data class RawNode(
     val password: Boolean = false,
     val enabled: Boolean = true,
     val selected: Boolean = false,
+    /** The app this node belongs to. Widgets and notifications differ from the window they sit in. */
+    val pkg: String? = null,
+    val hint: String? = null,
     val children: List<RawNode> = emptyList(),
     /** The live AccessibilityNodeInfo; opaque here. */
     val handle: Any? = null,
 )
 
-data class RawWindow(val pkg: String, val title: String?, val root: RawNode)
+/** [shade] is the notification shade or another system panel, which shows other apps' content. */
+data class RawWindow(val pkg: String, val title: String?, val root: RawNode, val shade: Boolean = false)
 
 data class UiElement(
     val id: Int,
@@ -54,6 +58,8 @@ data class ScreenState(
     val width: Int = 0,
     val height: Int = 0,
     val locked: Boolean = false,
+    /** Part of the screen belongs to a private app and was left out. */
+    val partlyHidden: Boolean = false,
 ) {
     fun element(id: Int) = elements.firstOrNull { it.id == id }
 
@@ -90,17 +96,48 @@ object ScreenReader {
 
     fun read(windows: List<RawWindow>, width: Int, height: Int, locked: Boolean = false): ScreenState {
         val out = ArrayList<UiElement>()
-        for (w in windows) walk(w.root, emptyList(), w.pkg, width, height, out)
+        var dropped = false
+        for (w in windows) {
+            if (w.shade || Guard.hidden(w.pkg) || Guard.secretPage(w.title)) {
+                dropped = true
+                continue
+            }
+            val visible = prune(w.root) { dropped = true }
+            if (visible != null) walk(visible, emptyList(), w.pkg, width, height, out)
+        }
         val main = windows.firstOrNull()
-        return ScreenState(main?.pkg ?: "", main?.title, out.take(MAX_ELEMENTS), width, height, locked)
+        val pkg = when {
+            main == null -> ""
+            main.shade || Guard.secretPage(main.title) -> Guard.HIDDEN_PAGE
+            else -> main.pkg
+        }
+        return ScreenState(pkg, if (Guard.hidden(pkg)) null else main?.title, out.take(MAX_ELEMENTS), width, height, locked, dropped)
     }
+
+    /** Removes everything that belongs to a private app, such as its widget on the home screen. */
+    private fun prune(n: RawNode, onDrop: () -> Unit): RawNode? {
+        if (n.pkg != null && Guard.isPrivate(n.pkg)) {
+            onDrop()
+            return null
+        }
+        return if (n.children.isEmpty()) n else n.copy(children = n.children.mapNotNull { prune(it, onDrop) })
+    }
+
+    private val secretField = Regex(
+        "lösenord|password|passwd|passcode|(^|[^a-zåäö])(pin|otp|cvc|cvv|kod|code|kortnummer|personnummer)([^a-zåäö]|$)|card.?number|engångskod|verifieringskod|verification",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Password fields, and fields for codes and card numbers that do not say so themselves. */
+    private fun secret(n: RawNode) = n.password ||
+        (n.editable && listOfNotNull(n.hint, n.desc, n.viewId?.substringAfterLast('/')).any { secretField.containsMatchIn(it.replace('_', ' ')) })
 
     private fun clean(s: CharSequence?): String =
         s?.toString()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
 
     /** Never exposes what is typed in a password field. */
     private fun own(n: RawNode): String {
-        if (n.password) return clean(n.desc)
+        if (secret(n)) return clean(n.desc ?: n.hint)
         val t = clean(n.text)
         val d = clean(n.desc)
         return when {
@@ -134,7 +171,7 @@ object ScreenReader {
     private fun role(n: RawNode, toggle: RawNode?): String {
         val cls = (toggle ?: n).cls.substringAfterLast('.')
         return when {
-            n.password -> "password-field"
+            secret(n) -> "password-field"
             n.editable -> "text-field"
             n.checkable || toggle != null -> when {
                 cls.contains("Radio") -> "radio"
@@ -157,8 +194,8 @@ object ScreenReader {
             val toggle = if (n.checkable) n else toggleIn(n)
             val parts = ArrayList<String>()
             own(n).takeIf { it.isNotEmpty() }?.let { parts += it }
-            if (!n.password) gather(n, parts)
-            val label = parts.joinToString(" · ").ifEmpty { if (n.password) "" else around(n, above) }
+            if (!secret(n)) gather(n, parts)
+            val label = parts.joinToString(" · ").ifEmpty { if (secret(n)) "" else around(n, above) }
             out += element(n, pkg, role(n, toggle), label, true, toggle?.checked, out.size)
             consumed = true
         } else if (visible && n.scrollable) {
@@ -198,10 +235,10 @@ object ScreenReader {
 
     private fun element(n: RawNode, pkg: String, role: String, label: String, interactive: Boolean, checked: Boolean?, index: Int) =
         UiElement(
-            id = index + 1, pkg = pkg, role = role,
+            id = index + 1, pkg = n.pkg ?: pkg, role = role,
             label = if (label.length > MAX_LABEL) label.take(MAX_LABEL) + "…" else label,
             box = n.box, interactive = interactive, checked = checked, editable = n.editable, scrollable = n.scrollable,
-            password = n.password, enabled = n.enabled, selected = n.selected, handle = n.handle,
+            password = secret(n), enabled = n.enabled, selected = n.selected, handle = n.handle,
         )
 }
 

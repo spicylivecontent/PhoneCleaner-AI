@@ -398,9 +398,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val job = AgentRunner.start(
             AgentRunner.Request(
                 title, task, setup, ClaudeClient(key, m, apiBaseUrl), m, budget.value.toDouble(), swedish, deviceInfo(), dao, ops,
+                prefs.privateApps,
             )
         )
-        if (setup) job?.invokeOnCompletion { AdbManager.autoPair = false }
+        // Pairing may still be finishing when Claude is done, so keep reading the box a little longer.
+        if (setup) job?.invokeOnCompletion {
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(30_000)
+                if (!agent.value.running) AdbManager.autoPair = false
+            }
+        }
         return job
     }
 
@@ -426,6 +433,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissAgent() = AgentRunner.dismiss()
+
+    val privateApps = MutableStateFlow(prefs.privateApps)
+
+    /** Installed apps with whether Claude already treats them as private. */
+    suspend fun appsForPrivacy(): List<Triple<String, String, Boolean>> = withContext(Dispatchers.Default) {
+        val pm = getApplication<Application>().packageManager
+        pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }
+            .filter { it.first != BuildConfig.APPLICATION_ID }
+            .map { (pkg, label) -> Triple(pkg, label, com.phonecleaner.ai.control.Guard.looksPrivate(pkg, label)) }
+            .sortedBy { it.second.lowercase() }
+    }
+
+    fun setPrivate(pkg: String, on: Boolean) {
+        val next = if (on) privateApps.value + pkg else privateApps.value - pkg
+        prefs.privateApps = next
+        privateApps.value = next
+    }
 
     /** With a connection, the app can switch on its own screen control. Goes through the normal confirmation. */
     fun planEnableControl() {
@@ -480,15 +505,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         val job = launchTask(getApplication<Application>().getString(R.string.task_connect), AgentTasks.SETUP, setup = true)
                             ?: return@launch fail(controlError.value ?: ERR_CONTROL)
                         job.join()
+                        // Stop means stop, even if the connection came up at the same moment.
+                        if (agent.value.stopped) {
+                            auto.value = AutoState()
+                            return@launch
+                        }
+                        kotlinx.coroutines.withTimeoutOrNull(60_000) {
+                            while (!ShellHub.isReady() && AdbManager.inProgress) kotlinx.coroutines.delay(500)
+                        }
                     }
                     shellProblem()?.let { return@launch fail(agent.value.error ?: it) }
                     AgentRunner.dismiss()
                 }
                 auto.value = AutoState(AutoStage.SCAN)
+                // From here on the bar with the stop button also keeps the screen on.
+                if (control) AgentRunner.showBar(getApplication<Application>().getString(R.string.auto_stage_scan))
                 startScan()
                 scanning.first { !it }
                 scanError.value?.let { return@launch fail(it) }
                 auto.value = AutoState(AutoStage.RESEARCH)
+                if (control) AgentRunner.showBar(getApplication<Application>().getString(R.string.auto_bar_research))
                 startResearch()
                 research.first { !it.running }
                 research.value.error?.let { return@launch fail(it) }
@@ -510,6 +546,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (control && AgentRunner.available) {
                     auto.value = AutoState(AutoStage.CONTROL, planned = plan.size)
+                    dismissWork()
+                    // The user may be doing something else by now: warn before taking over the screen.
+                    if (com.phonecleaner.ai.control.PhoneControlService.instance != null) for (left in 5 downTo 1) {
+                        AgentRunner.showBar(getApplication<Application>().getString(R.string.auto_takeover, left))
+                        kotlinx.coroutines.delay(1000)
+                    }
                     launchTask(getApplication<Application>().getString(R.string.task_everything), AgentTasks.EVERYTHING, setup = false)?.join()
                     error = error ?: agent.value.error ?: controlError.value
                 }
@@ -517,6 +559,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 auto.value = AutoState()
                 throw e
+            } finally {
+                if (!agent.value.running) AgentRunner.hideBar()
             }
         }
     }
@@ -661,6 +705,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { ScanResult.fromJson(JSONObject(scanFile.readText())) }.getOrNull()
             }
             onScanLoaded()
+        }
+        AgentRunner.onStop = { stopAgent() }
+        // Changes from a task that was cut off (app killed, connection lost) are recorded at the next connection.
+        viewModelScope.launch {
+            shellReady.collect { ready -> if (ready && !agent.value.running && !auto.value.running) AgentRunner.recordChanges(ops) }
         }
         // Keep the app alive while anything is going on.
         viewModelScope.launch {

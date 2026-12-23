@@ -3,7 +3,9 @@ package com.phonecleaner.ai.ai
 import com.phonecleaner.ai.data.AnalysisEntity
 import com.phonecleaner.ai.scan.AppInfo
 import com.phonecleaner.ai.scan.ScanResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -105,7 +107,9 @@ class ClaudeClient(
         .header("anthropic-version", API_VERSION)
 
     /** Free check that the key and model work. Returns null when fine, else an error text. */
-    suspend fun testKey(): String? = try {
+    suspend fun testKey(): String? = withContext(Dispatchers.IO) { keyProblem() }
+
+    private suspend fun keyProblem(): String? = try {
         http.newCall(request("$baseUrl/v1/models/${model.id}").get().build()).await().use { r ->
             if (r.isSuccessful) null else "${r.code}: ${errorMessage(r.body.string())}"
         }
@@ -116,7 +120,7 @@ class ClaudeClient(
     private fun errorMessage(body: String): String =
         runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrDefault(body.take(300))
 
-    private suspend fun post(body: JSONObject, resendAfterDrop: Boolean = false): JSONObject {
+    private suspend fun post(body: JSONObject, resendAfterDrop: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         var attempt = 0
         while (true) {
             attempt++
@@ -136,7 +140,7 @@ class ClaudeClient(
                 continue
             }
             when {
-                code in 200..299 -> return runCatching { JSONObject(text) }.getOrElse {
+                code in 200..299 -> return@withContext runCatching { JSONObject(text) }.getOrElse {
                     throw ClaudeException(ClaudeException.Kind.BAD_RESPONSE, "invalid JSON from API")
                 }
                 code == 401 || code == 403 -> throw ClaudeException(ClaudeException.Kind.BAD_KEY, errorMessage(text))
@@ -144,6 +148,7 @@ class ClaudeClient(
                 else -> throw ClaudeException(ClaudeException.Kind.HTTP, "$code: ${errorMessage(text)}")
             }
         }
+        @Suppress("UNREACHABLE_CODE") error("unreachable")
     }
 
     /**

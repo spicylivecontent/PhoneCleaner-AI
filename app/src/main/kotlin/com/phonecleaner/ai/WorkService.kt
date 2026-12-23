@@ -61,6 +61,28 @@ class WorkService : Service() {
         private const val CHANNEL = "work"
         private const val ID = 43
         val busy = MutableStateFlow(false)
+        private const val LOCKED_ID = 44
+
+        /** Claude is waiting for the user to unlock the phone. */
+        fun alertLocked(context: Context, on: Boolean) {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            if (!on) {
+                nm.cancel(LOCKED_ID)
+                return
+            }
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL + "_alert", context.getString(R.string.work_alerts), NotificationManager.IMPORTANCE_HIGH)
+            )
+            nm.notify(
+                LOCKED_ID,
+                NotificationCompat.Builder(context, CHANNEL + "_alert")
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle(context.getString(R.string.work_unlock))
+                    .setContentText(context.getString(R.string.work_unlock_text))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .build(),
+            )
+        }
 
         fun update(context: Context, working: Boolean) {
             val was = busy.value

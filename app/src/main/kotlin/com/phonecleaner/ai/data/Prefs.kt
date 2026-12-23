@@ -30,6 +30,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("budget", 2f)
         set(v) = sp.edit().putFloat("budget", v).apply()
 
+    /** Apps the user has marked as private: Claude never sees or opens them. */
+    var privateApps: Set<String>
+        get() = sp.getStringSet("private_apps", emptySet()).orEmpty().toSet()
+        set(v) = sp.edit().putStringSet("private_apps", v).apply()
+
     fun hasApiKey() = sp.contains("key_ct")
 
     fun apiKey(): String? {

@@ -71,7 +71,22 @@ object AdbManager : Shell {
     }
 
     /** True while the user is connecting: the code box in Settings may then be read and used. */
-    @Volatile var autoPair = false
+    private val _autoPair = MutableStateFlow(false)
+    val autoPairing: StateFlow<Boolean> = _autoPair
+    private var autoPairJob: kotlinx.coroutines.Job? = null
+    var autoPair: Boolean
+        get() = _autoPair.value
+        set(on) {
+            autoPairJob?.cancel()
+            _autoPair.value = on
+            // Never keeps looking longer than a connection attempt can reasonably take.
+            if (on) autoPairJob = scope.launch {
+                kotlinx.coroutines.delay(15 * 60_000L)
+                _autoPair.value = false
+            }
+        }
+
+    val inProgress get() = _state.value in setOf(AdbState.PAIRING, AdbState.CONNECTING, AdbState.SEARCHING)
     private var lastCode: String? = null
     private var seenPort: Pair<Int, Long>? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -109,7 +124,7 @@ object AdbManager : Shell {
 
     @androidx.annotation.VisibleForTesting
     fun resetForTest() {
-        runCatching { connection?.disconnect() }
+        connection?.let { abandon(it) }
         uid = -1
         _detail.value = null
         _state.value = AdbState.IDLE
@@ -162,8 +177,9 @@ object AdbManager : Shell {
                     return@withContext false
                 }
                 _state.value = AdbState.CONNECTING
+                // Always a fresh object: an old one may still be busy closing.
+                connection?.let { abandon(it) }
                 val c = connection()
-                runCatching { c.disconnect() }
                 if (!guarded(c, 30_000) { c.connect(LOCALHOST, port) }) {
                     _state.value = AdbState.NEEDS_PAIRING
                     return@withContext false
@@ -268,6 +284,11 @@ object AdbManager : Shell {
         return tail.endsWith("\n") && markerAtEnd.containsMatchIn(tail)
     }
 
+    private fun abandon(c: Connection) {
+        if (connection === c) connection = null
+        Thread({ runCatching { c.disconnect() } }, "pca-adb-close").apply { isDaemon = true }.start()
+    }
+
     /**
      * Runs [block] on its own thread and gives up after [timeoutMs]. The ADB
      * library blocks forever when the connection silently dies (Wi-Fi drops,
@@ -280,8 +301,11 @@ object AdbManager : Shell {
         try {
             return task.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: java.util.concurrent.TimeoutException) {
-            runCatching { c.disconnect() }
+            // The stuck call may hold the library's lock, and disconnecting needs that same
+            // lock. So interrupt it, close from a thread nobody waits for, and start over
+            // with a new connection object next time.
             task.cancel(true)
+            abandon(c)
             throw IOException("no answer from the phone within ${timeoutMs / 1000} s")
         } catch (e: java.util.concurrent.ExecutionException) {
             throw e.cause ?: e

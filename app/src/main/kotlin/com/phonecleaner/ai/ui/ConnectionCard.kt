@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -231,6 +232,13 @@ fun SetupCard(vm: MainViewModel) {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
                 }
             }) { Text(stringResource(R.string.setup_control_restricted)) }
+        }
+        // HyperOS/MIUI has its own switch for opening pages from the background.
+        val miui = remember { Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", ctx.packageName) }
+        val xiaomi = remember { ctx.packageManager.resolveActivity(miui, 0) != null }
+        if (xiaomi) {
+            Text(stringResource(R.string.setup_xiaomi_info), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { runCatching { ctx.startActivity(miui) } }) { Text(stringResource(R.string.setup_xiaomi)) }
         }
 
         SetupRow(ready, stringResource(R.string.setup_connection), if (ready) null else stringResource(R.string.setup_connection_info))

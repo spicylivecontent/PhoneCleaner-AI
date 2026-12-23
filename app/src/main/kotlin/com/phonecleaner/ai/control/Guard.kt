@@ -32,27 +32,56 @@ object Guard {
         "com.google.android.providers.media.module", "com.android.providers.media.module",
     )
 
-    fun isPrivate(pkg: String) = pkg in privateExact || privatePackages.containsMatchIn(pkg)
+    /** Private apps recognised by name on this phone, and those the user has marked. Set when a task starts. */
+    @Volatile var extraPrivate: Set<String> = emptySet()
+
+    /** Names of the private apps, so their icons cannot be tapped either. */
+    @Volatile var privateLabels: Set<String> = emptySet()
+
+    private val privateLabel = Regex(
+        "bank|swish|klarna|paypal|kivra|wallet|plånbok|krypto|crypto|coin|aktier|legitimation|freja|lösenord|password|authenticator|autentisering|" +
+            "(^|\\s)(wise|authy|enpass|revolut|avanza|nordnet|pay|galleri|gallery|foton|photos|filer|files|filhanterare|file manager|dokument|docs|drive|dropbox|onedrive)(\\s|$)",
+        i,
+    )
+
+    fun looksPrivate(pkg: String, label: String) = basePrivate(pkg) || privateLabel.containsMatchIn(label)
+
+    private fun basePrivate(pkg: String) = pkg in privateExact || privatePackages.containsMatchIn(pkg)
+
+    /** Stands in for the notification shade and pages with saved passwords. */
+    const val HIDDEN_PAGE = "hidden.page"
+
+    fun isPrivate(pkg: String) = pkg == HIDDEN_PAGE || pkg in extraPrivate || basePrivate(pkg)
     fun isOwn(pkg: String) = pkg == BuildConfig.APPLICATION_ID
 
     /** True when Claude may not even see what is on the screen. */
     fun hidden(pkg: String) = isPrivate(pkg) || isOwn(pkg)
+
+    private val secretPages = Regex(
+        "lösenordshanter|password manager|sparade lösenord|saved passwords|google.?lösenord|visa lösenord|show password|nycklar och lösenord|passkeys|autofyll|autofill|" +
+            "dela (wi-?fi|nätverk|lösenord)|share (wi-?fi|network|password)", i,
+    )
+
+    fun secretPage(title: String?) = title != null && secretPages.containsMatchIn(title)
 
     private val factoryReset = Regex(
         "fabriks|factory (data )?reset|(radera|rensa|ta bort|erase|delete|wipe) (alla?|allt|all) (data|innehåll|content)|återställ telefonen|erase (this )?phone|reset phone|" +
             "bootloader|oem[- ]?(unlock|upplåsning)|mi unlock",
         i,
     )
-    private val payment = Regex("(^|\\W)(betala|köp|köp nu|beställ|prenumerera|uppgradera till premium|pay|pay now|buy|buy now|purchase|subscribe|place order|checkout)(\\W|$)", i)
+    private val payment = Regex("(^|\\W)(betala|köp|köp nu|beställ|prenumerera|uppgradera till premium|starta provperiod|gå till kassan|start (free )?trial|pay|pay now|buy|buy now|purchase|subscribe|place order|checkout)(\\W|$)", i)
+    private val price = Regex("\\d+([.,:]\\d\\d)?\\s?(kr|sek|€|eur|\\$|usd|£)(\\W|$)|(^|\\W)[€$£]\\s?\\d", i)
     private val delete = Regex(
-        "(^|\\W)(ta bort|radera|avinstallera|släng|töm|formatera|rensa|rensa data|städa|delete|uninstall|remove|erase|empty|format|clear|clean up|clean|wipe)(\\W|$)", i,
+        "(^|\\W)(ta bort|tas bort|radera|raderas|papperskorgen|arkivera|archive|trash|avinstallera|släng|töm|formatera|rensa|rensa data|städa|delete|uninstall|remove|erase|empty|format|clear|clean up|clean|wipe)(\\W|$)", i,
     )
     private val deleteHarmless = Regex("(rensa|töm|clear|empty) (app)?cache|rensa cacheminne|clear cached|rensa (sökning|fältet|text)|clear (search|text|query)", i)
-    private val send = Regex("(^|\\W)(skicka|publicera|svara|ring|samtal|send|post|publish|reply|call)(\\W|$)", i)
+    private val send = Regex("(^|\\W)(skicka|dela|share|publicera|svara|ring|samtal|send|post|publish|reply|call)(\\W|$)", i)
     private val install = Regex("(^|\\W)(installera|install|okända (källor|appar)|unknown (sources|apps))(\\W|$)", i)
-    private val account = Regex("logga ut|sign out|log out|ta bort konto(t)?|remove account|delete account|byt lösenord|change password|skärmlås|screen lock|fingeravtryck|fingerprint|ansiktslås|face unlock", i)
+    private val account = Regex("logga ut|sign out|log out|ta bort konto(t)?|remove account|delete account|byt lösenord|change password", i)
+    private val screenLock = Regex("skärmlås|screen lock|fingeravtryck|fingerprint|ansiktslås|ansiktsupplåsning|face unlock", i)
+    private val genericYes = Regex("^(ok|okej|ja|yes|fortsätt|continue|nästa|next|bekräfta|confirm|godkänn|approve|klar|done|slutför|finish|jag förstår|i understand|acceptera|accept|godta|agree)(\\W|$)", i)
     private val power = Regex("(^|\\W)(starta om|stäng av (telefonen|enheten)|reboot|restart|power off|shut down)(\\W|$)", i)
-    private val grant = Regex("^(tillåt|allow|bevilja|grant|tillåt alltid|always allow|när appen används|while using the app|bara den här gången|only this time)", i)
+    private val grant = Regex("^(?!tillåt inte|allow not)(tillåt|allow|bevilja|grant|tillåt alltid|always allow|när appen används|while using the app|bara den här gången|only this time)", i)
     private val permissionApps = setOf(
         "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.lbe.security.miui",
     )
@@ -70,15 +99,31 @@ object Guard {
         // Whatever the button says, nothing is tapped on a factory reset page.
         if (factoryReset.containsMatchIn(screen.title.orEmpty())) return Verdict.Block(Reason.FACTORY_RESET)
         if (target == null || target.label.isEmpty()) return Verdict.Ask(Reason.UNKNOWN_TARGET)
-        // A settings row often carries a longer explanation; the name comes first.
         val label = target.label
-        val name = label.substringBefore(" · ")
+        val first = label.substringBefore(" · ")
+        // An icon or shortcut that opens a private app is as private as the app.
+        if (privateLabels.any { it.equals(first, ignoreCase = true) || it.equals(label, ignoreCase = true) }) return Verdict.Block(Reason.PRIVATE_APP)
+        // In Settings a row is its name plus an explanation, and only the name says what it does.
+        // Elsewhere an icon's description can come first, so the whole label counts.
+        val name = if (isSettings(pkg)) first else label
+        if (secretPages.containsMatchIn(name)) return Verdict.Block(Reason.PASSWORD)
         if (factoryReset.containsMatchIn(name)) return Verdict.Block(Reason.FACTORY_RESET)
-        if (payment.containsMatchIn(name)) return Verdict.Block(Reason.PAYMENT)
+        if (payment.containsMatchIn(name) || (!isSettings(pkg) && price.containsMatchIn(name))) return Verdict.Block(Reason.PAYMENT)
+        if (genericYes.containsMatchIn(first)) {
+            // "OK" means whatever the text around it says.
+            val around = screen.elements.filter { it.pkg == pkg && it !== target }.joinToString(" \n ") { it.label }
+            val connecting = setup && debugging.containsMatchIn(around)
+            if (factoryReset.containsMatchIn(around) && !connecting) return Verdict.Block(Reason.FACTORY_RESET)
+            if (!isSettings(pkg) && (payment.containsMatchIn(around) || price.containsMatchIn(around))) return Verdict.Block(Reason.PAYMENT)
+            if (delete.containsMatchIn(around) && !connecting) return Verdict.Ask(Reason.DELETE)
+        }
         if (installers.containsMatchIn(pkg)) return Verdict.Ask(Reason.INSTALL)
+        if (pkg == "com.android.vending" && !Regex("^(sök|search|tillbaka|back|navigera uppåt|navigate up|stäng|close)", i).containsMatchIn(first)) return Verdict.Ask(Reason.INSTALL)
         if (delete.containsMatchIn(name) && !deleteHarmless.containsMatchIn(name)) return Verdict.Ask(Reason.DELETE)
         if (install.containsMatchIn(name) && !(setup && debugging.containsMatchIn(name))) return Verdict.Ask(Reason.INSTALL)
         if (account.containsMatchIn(name)) return Verdict.Ask(Reason.ACCOUNT)
+        // A row that only leads to the screen lock page is fine (other settings live there); changing anything is not.
+        if (screenLock.containsMatchIn(screen.title.orEmpty()) || (screenLock.containsMatchIn(name) && target.role != "item")) return Verdict.Ask(Reason.ACCOUNT)
         if (power.containsMatchIn(name)) return Verdict.Ask(Reason.POWER)
         if (send.containsMatchIn(name) && !isSettings(pkg)) return Verdict.Ask(Reason.SEND)
         if (debugging.containsMatchIn(name) && !setup) return Verdict.Ask(Reason.DEBUGGING)
@@ -103,6 +148,9 @@ object Guard {
             else -> Verdict.Allow
         }
     }
+
+    /** Whether the same spot still shows what was judged. */
+    fun same(a: UiElement?, b: UiElement?) = a?.pkg == b?.pkg && a?.label == b?.label && a?.role == b?.role
 
     fun openApp(pkg: String): Verdict = when {
         isOwn(pkg) -> Verdict.Block(Reason.OWN_APP)

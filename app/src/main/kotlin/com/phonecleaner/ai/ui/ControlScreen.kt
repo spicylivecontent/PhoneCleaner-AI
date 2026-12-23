@@ -1,6 +1,11 @@
 package com.phonecleaner.ai.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -71,10 +76,15 @@ fun ControlScreen(vm: MainViewModel) {
             if (agent.summary.isNotBlank()) BodyText(agent.summary)
             if (agent.remaining.isNotBlank()) BodyText(stringResource(R.string.control_remaining, agent.remaining))
             BodyText(stringResource(R.string.control_cost, String.format(Locale.US, "$%.2f", agent.costUsd)))
+            val undoable = agent.undoable
             BodyText(
-                if (ready) stringResource(R.string.control_undoable, agent.undoable) else stringResource(R.string.control_not_undoable)
+                when {
+                    undoable == null -> stringResource(R.string.control_undo_pending)
+                    undoable > 0 || ready -> stringResource(R.string.control_undoable, undoable)
+                    else -> stringResource(R.string.control_not_undoable)
+                }
             )
-            if (agent.undoable > 0) OutlinedButton(onClick = { vm.go(Screen.RESTORE) }) { Text(stringResource(R.string.step_restore)) }
+            if ((undoable ?: 0) > 0) OutlinedButton(onClick = { vm.go(Screen.RESTORE) }) { Text(stringResource(R.string.step_restore)) }
             TextButton(onClick = { vm.dismissAgent() }) { Text(stringResource(R.string.ok)) }
         }
 
@@ -104,6 +114,25 @@ fun ControlScreen(vm: MainViewModel) {
             }
         }
         SectionCard(stringResource(R.string.control_rules_title)) { BodyText(stringResource(R.string.control_rules)) }
+        SectionCard(stringResource(R.string.private_title)) {
+            val marked by vm.privateApps.collectAsStateWithLifecycle()
+            var open by rememberSaveable { mutableStateOf(false) }
+            BodyText(stringResource(R.string.private_info))
+            OutlinedButton(onClick = { open = !open }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.private_choose)) }
+            if (open) {
+                val apps by produceState(emptyList<Triple<String, String, Boolean>>()) { value = vm.appsForPrivacy() }
+                apps.forEach { (pkg, label, always) ->
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(value = always || pkg in marked, enabled = !always && !agent.running) { vm.setPrivate(pkg, it) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = always || pkg in marked, onCheckedChange = null, enabled = !always, modifier = Modifier.padding(end = 12.dp))
+                        Text(label)
+                    }
+                }
+            }
+        }
         if (agent.steps.isNotEmpty()) SectionCard(stringResource(R.string.control_steps, agent.steps.size)) {
             agent.steps.takeLast(60).forEach {
                 Text("• $it", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)

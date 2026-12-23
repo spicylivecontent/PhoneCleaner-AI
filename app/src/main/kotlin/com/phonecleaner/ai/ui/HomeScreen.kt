@@ -32,6 +32,12 @@ import com.phonecleaner.ai.shizuku.ShizukuManager
 
 @Composable
 fun HomeScreen(vm: MainViewModel) {
+    val auto by vm.auto.collectAsStateWithLifecycle()
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(auto.running) {
+        view.keepScreenOn = auto.running
+        onDispose { view.keepScreenOn = false }
+    }
     LifecycleResumeEffect(Unit) {
         ShizukuManager.refresh()
         // Reconnect by itself when wireless debugging is on and the phone is already paired.

@@ -88,6 +88,26 @@ class ControlOverlay(private val service: AccessibilityService) {
 
     fun visible(on: Boolean) = ui { bar?.visibility = if (on) View.VISIBLE else View.INVISIBLE }
 
+    /** Moves the bar to the other end of the screen from where Claude is about to press. */
+    fun makeRoom(y: Int, height: Int) = ui {
+        val b = bar ?: return@ui
+        val p = barParams ?: return@ui
+        val edge = if (y > height * 6 / 10) Gravity.TOP else Gravity.BOTTOM
+        if (p.gravity and Gravity.VERTICAL_GRAVITY_MASK != edge) {
+            p.gravity = edge or Gravity.CENTER_HORIZONTAL
+            runCatching { wm.updateViewLayout(b, p) }
+        }
+    }
+
+    /** Tells the user that the task is over when this app could not come back by itself. */
+    fun notice(title: String, body: String) = ui {
+        closePanel()
+        val view = sheet(title, body)
+        view.addView(buttonRow(service.getString(R.string.ok) to { closePanel() }))
+        val p = params(service.resources.displayMetrics.widthPixels - dp(32), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, Gravity.CENTER, 0)
+        runCatching { wm.addView(view, p) }.onSuccess { panel = view }
+    }
+
     /** Lets Claude's own taps pass through the bar. */
     fun touchable(on: Boolean) = ui {
         val b = bar ?: return@ui
@@ -134,8 +154,8 @@ class ControlOverlay(private val service: AccessibilityService) {
         }
     }
 
-    /** Yes/no question about one step. No answer means no. */
-    suspend fun confirm(title: String, body: String): Boolean {
+    /** Yes/no question about one step. Null when nobody answers. */
+    suspend fun confirm(title: String, body: String): Boolean? {
         val answer = CompletableDeferred<Boolean>()
         ui {
             closePanel()
@@ -154,7 +174,7 @@ class ControlOverlay(private val service: AccessibilityService) {
             runCatching { wm.addView(view, p) }.onSuccess { panel = view }.onFailure { answer.complete(false) }
         }
         try {
-            return withTimeoutOrNull(180_000) { answer.await() } ?: false
+            return withTimeoutOrNull(180_000) { answer.await() }
         } finally {
             ui { closePanel() }
         }

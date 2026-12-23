@@ -53,7 +53,12 @@ class ControlRulesTest {
         assertEquals(Verdict.Ask(Reason.INSTALL), tap("Installera", "com.android.vending"))
         assertEquals(Verdict.Ask(Reason.INSTALL), tap("Fortsätt", "com.miui.packageinstaller"))
         assertEquals(Verdict.Ask(Reason.ACCOUNT), tap("Logga ut"))
-        assertEquals(Verdict.Ask(Reason.ACCOUNT), tap("Skärmlås"))
+        // Opening the screen lock page is fine; changing anything on it is not.
+        assertEquals(Verdict.Allow, tap("Skärmlås"))
+        val none = el("Inget")
+        assertEquals(Verdict.Ask(Reason.ACCOUNT), Guard.tap(none, ScreenState(settings, "Skärmlås", listOf(none))))
+        val finger = el("Fingeravtryck").copy(role = "switch")
+        assertEquals(Verdict.Ask(Reason.ACCOUNT), Guard.tap(finger, ScreenState(settings, null, listOf(finger))))
         assertEquals(Verdict.Ask(Reason.POWER), tap("Starta om"))
         assertEquals(Verdict.Ask(Reason.PERMISSION), tap("Tillåt", "com.google.android.permissioncontroller"))
         assertEquals(Verdict.Ask(Reason.DEBUGGING), tap("USB-felsökning"))
@@ -164,5 +169,59 @@ class ControlRulesTest {
         }
         val next = el("Nästa")
         assertEquals(Verdict.Block(Reason.FACTORY_RESET), Guard.tap(next, ScreenState(settings, "Radera alla data", listOf(next))))
+    }
+
+    private fun dialog(pkg: String, text: String, button: String): Verdict {
+        val b = el(button, pkg)
+        return Guard.tap(b, ScreenState(pkg, null, listOf(el(text, pkg, interactive = false), b)))
+    }
+
+    @Test fun okIsJudgedByWhatItConfirms() {
+        assertEquals(Verdict.Ask(Reason.DELETE), dialog("com.whatsapp", "Radera 34 objekt?", "OK"))
+        assertEquals(Verdict.Block(Reason.FACTORY_RESET), dialog(settings, "Radera alla data från telefonen?", "Fortsätt"))
+        assertEquals(Verdict.Block(Reason.PAYMENT), dialog("com.some.game", "100 diamanter · 49,00 kr", "Ja"))
+        assertEquals(Verdict.Allow, dialog(settings, "Stänga av personanpassade annonser?", "OK"))
+        assertEquals(Verdict.Block(Reason.PAYMENT), tap("49,00 kr", "com.some.game"))
+        assertEquals(Verdict.Ask(Reason.INSTALL), tap("Uppdatera", "com.android.vending"))
+        assertEquals("the whole label counts outside Settings", Verdict.Ask(Reason.DELETE), tap("Papperskorg · Ta bort", "com.whatsapp"))
+        // Swedish "Don't allow" removes a permission and needs no question.
+        assertEquals(Verdict.Allow, tap("Tillåt inte", "com.google.android.permissioncontroller"))
+        // Pages with saved passwords are out of reach, wherever they live.
+        assertEquals(Verdict.Block(Reason.PASSWORD), tap("Lösenordshanteraren från Google", "com.google.android.gms"))
+        assertEquals(Verdict.Block(Reason.PASSWORD), tap("Visa lösenord"))
+    }
+
+    @Test fun privateContentIsCutOutOfOtherScreens() {
+        val home = "com.miui.home"
+        val s = ScreenReader.read(listOf(RawWindow(home, null, RawNode(box = Box(0, 0, 720, 1600), pkg = home, children = listOf(
+            RawNode(text = "Saldo 12 345 kr", box = Box(0, 0, 720, 300), pkg = "se.swedbank.mobil"),
+            RawNode(text = "Swish", box = Box(0, 400, 100, 500), clickable = true, pkg = home),
+        )))), 720, 1600)
+        assertFalse(s.describe().contains("Saldo"))
+        assertTrue("no screenshot either", s.partlyHidden)
+        Guard.privateLabels = setOf("Swish")
+        try {
+            assertEquals(Verdict.Block(Reason.PRIVATE_APP), Guard.tap(s.elements.single(), s))
+        } finally {
+            Guard.privateLabels = emptySet()
+        }
+        val shade = ScreenReader.read(listOf(RawWindow("com.android.systemui", null, RawNode(box = Box(0, 0, 720, 1600), children = listOf(
+            RawNode(text = "BankID: 123456", box = Box(0, 0, 720, 100)))), shade = true)), 720, 1600)
+        assertTrue(Guard.hidden(shade.pkg) && shade.elements.isEmpty())
+        val passwords = ScreenReader.read(listOf(RawWindow("com.google.android.gms", "Lösenordshanterare", RawNode(box = Box(0, 0, 720, 1600), children = listOf(
+            RawNode(text = "hemligt", box = Box(0, 0, 720, 100)))))), 720, 1600)
+        assertTrue(Guard.hidden(passwords.pkg) && passwords.elements.isEmpty())
+        for (l in listOf("Wise", "Kivra", "Authy", "Mina filer", "Galleri", "Handelsbanken SE")) assertTrue(l, Guard.looksPrivate("com.x.y", l))
+        for (l in listOf("Inställningar", "Musik", "WhatsApp", "Säkerhet", "Profil", "Paypoint-spelet".replace("Paypoint", "Payday"))) assertFalse(l, Guard.looksPrivate("com.x.y", l))
+    }
+
+    @Test fun codeFieldsCountAsPasswords() {
+        fun field(hint: String?, id: String? = null) = ScreenReader.read(listOf(RawWindow("com.some.app", null, RawNode(box = Box(0, 0, 720, 1600), children = listOf(
+            RawNode(text = "998877", hint = hint, viewId = id, editable = true, cls = "android.widget.EditText", box = Box(0, 0, 700, 100)))))), 720, 1600)
+        for (s in listOf(field("Engångskod"), field("Kortnummer"), field(null, "com.some.app:id/pin_entry"), field("Ange kod"))) {
+            assertFalse(s.describe(), s.describe().contains("998877"))
+            assertEquals(Verdict.Block(Reason.PASSWORD), Guard.type(s.elements.single(), s, false))
+        }
+        assertTrue(field("Sök", "com.some.app:id/shopping_search").describe().contains("998877"))
     }
 }

@@ -1,6 +1,7 @@
 package com.phonecleaner.ai.control
 
-data class Shot(val jpeg: ByteArray, val width: Int, val height: Int)
+/** [scale], [left] and [top] turn a point in the picture into a point on the screen. */
+data class Shot(val jpeg: ByteArray, val width: Int, val height: Int, val scale: Double, val left: Int = 0, val top: Int = 0)
 
 data class InstalledApp(val pkg: String, val label: String)
 
@@ -11,7 +12,8 @@ interface PhoneControl {
     suspend fun screenshot(): Shot?
     suspend fun click(e: UiElement, long: Boolean): Boolean
     suspend fun tap(x: Int, y: Int): Boolean
-    suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): Boolean
+    /** Scrolls [area], or the main scrolling part of the screen. */
+    suspend fun scroll(area: UiElement?, direction: String): Boolean
     suspend fun type(e: UiElement, text: String, submit: Boolean): Boolean
     suspend fun press(key: String): Boolean
     suspend fun openApp(pkg: String): Boolean
@@ -27,7 +29,10 @@ interface AgentUi {
     fun cost(usd: Double)
     /** Records a finished step in the log. */
     suspend fun log(text: String, ok: Boolean = true)
-    suspend fun confirm(action: String, reason: Guard.Reason): Boolean
+    /** Null when nobody answered. */
+    suspend fun confirm(action: String, reason: Guard.Reason): Boolean?
+    /** Called when the phone turns out to be locked, and again when it is not. */
+    fun locked(on: Boolean) {}
     suspend fun ask(question: String): String?
 }
 

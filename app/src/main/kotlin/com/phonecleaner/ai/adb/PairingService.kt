@@ -91,6 +91,7 @@ class PairingService : Service() {
     override fun onTimeout(startId: Int) = finish()
 
     override fun onDestroy() {
+        if (!AdbManager.inProgress) AdbManager.autoPair = false
         scope.cancel()
         super.onDestroy()
     }

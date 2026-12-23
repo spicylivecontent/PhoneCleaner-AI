@@ -276,7 +276,7 @@
     <string name="control_run">Let Claude do it…</string>
     <string name="control_presets">Ready-made tasks</string>
     <string name="control_rules_title">Rules that always apply</string>
-    <string name="control_rules">• Banking, ID, password, photo and file apps are never read or opened.\n• Factory reset, unlocking the bootloader and purchases are blocked.\n• Passwords and PINs are never typed.\n• Deleting, sending, calling, installing, account changes and restarts need your yes each time.\n• Every step is logged.\n\nThe rules recognise Swedish and English texts. On a phone in another language, watch while Claude works.</string>
+    <string name="control_rules">• Banking, ID, password, photo and file apps are never read or opened, nor is the notification shade.\n• Factory reset, unlocking the bootloader and purchases are blocked.\n• Passwords and PINs are never typed.\n• Deleting, sending, calling, installing, account changes and restarts need your yes each time.\n• Every step is logged.\n\nThe rules recognise Swedish and English texts. On a phone in another language, watch while Claude works.</string>
     <string name="control_steps">Steps (%1$d)</string>
     <string name="control_start_text">Claude will now operate the phone by itself. The text on the screen is sent to the Claude API while it works.\n\nLeave the phone unlocked and do not touch it, except to press Stop or answer a question.\n\nIt costs API money, at most about %1$s for this task.</string>
     <string name="task_everything">Fix all settings</string>
@@ -310,4 +310,16 @@
     <string name="settings_budget">Cost limit per task</string>
     <string name="settings_budget_info">Claude stops operating the phone when a task has cost about this much (USD).</string>
     <string name="settings_language_button">Change language</string>
+    <string name="control_over">%1$s: finished</string>
+    <string name="control_undo_pending">Checking which settings were changed. If the connection is gone, this is done the next time the app connects.</string>
+    <string name="work_alerts">Claude needs you</string>
+    <string name="work_unlock">Unlock the phone</string>
+    <string name="work_unlock_text">Claude continues when the phone is unlocked.</string>
+    <string name="auto_bar_research">Claude is researching your apps…</string>
+    <string name="auto_takeover">Claude takes over the screen in %1$d s</string>
+    <string name="setup_xiaomi">Xiaomi permission</string>
+    <string name="setup_xiaomi_info">Xiaomi phones: also allow “Open new windows while running in the background”, otherwise Claude finds its way more slowly.</string>
+    <string name="private_title">Private apps</string>
+    <string name="private_info">Claude never sees or opens these. Banking, ID, password, photo and file apps are always included. Add others, for example your messages.</string>
+    <string name="private_choose">Choose apps</string>
 </resources>
