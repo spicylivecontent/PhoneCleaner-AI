@@ -16,6 +16,9 @@ import com.phonecleaner.ai.data.AnalysisEntity
 import com.phonecleaner.ai.data.AppDb
 import com.phonecleaner.ai.data.Prefs
 import com.phonecleaner.ai.data.ChangeEntity
+import com.phonecleaner.ai.control.AgentRunner
+import com.phonecleaner.ai.control.AgentTasks
+import com.phonecleaner.ai.control.PhoneControlService
 import com.phonecleaner.ai.ops.Ops
 import com.phonecleaner.ai.ops.Planned
 import com.phonecleaner.ai.scan.AppInfo
@@ -34,7 +37,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { HOME, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS }
+enum class Screen { HOME, CONTROL, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val screen = MutableStateFlow(Screen.HOME)
@@ -63,8 +66,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Tries to connect. With [quiet] it does nothing if a connection attempt is already under way or done. */
     fun connectAdb(port: Int? = null, quiet: Boolean = false) {
         if (adbJob?.isActive == true) return
-        if (quiet && (ShellHub.isReady() || adbState.value == AdbState.NEEDS_PAIRING)) return
-        adbJob = viewModelScope.launch { AdbManager.connect(port) }
+        if (quiet && (ShellHub.isReady() || adbState.value == AdbState.NEEDS_PAIRING || agent.value.running)) return
+        // Wireless debugging is only switched on when the user asked to connect.
+        adbJob = viewModelScope.launch { AdbManager.connect(port, switchOn = !quiet) }
     }
 
     fun pairAdb(port: Int, code: String) {
@@ -362,47 +366,132 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (plan.isNotEmpty()) pendingPlan.value = plan
     }
 
+    // ---- Claude operates the phone ----
+    val agent = AgentRunner.state
+    val controlOn = PhoneControlService.connected
+    val budget = MutableStateFlow(prefs.budgetUsd)
+
+    fun setBudget(usd: Float) {
+        prefs.budgetUsd = usd
+        budget.value = usd
+    }
+
+    private val swedish get() = java.util.Locale.getDefault().language == "sv"
+
+    private fun deviceInfo(): String = scan.value?.let { "${it.deviceModel}, ${it.osVersion}, Android ${it.androidVersion}" }
+        ?: "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, ${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE}"
+
+    /** Starts one task on the phone. Returns null (with the reason in [controlError]) when it cannot start. */
+    private suspend fun launchTask(title: String, task: String, setup: Boolean): Job? {
+        controlError.value = null
+        val key = apiKeyOverride ?: withContext(Dispatchers.IO) { prefs.apiKey() }
+        if (key == null) {
+            controlError.value = KEY_UNREADABLE
+            return null
+        }
+        if (!AgentRunner.available) {
+            controlError.value = ERR_CONTROL
+            return null
+        }
+        if (setup) AdbManager.autoPair = true
+        val m = model.value
+        val job = AgentRunner.start(
+            AgentRunner.Request(
+                title, task, setup, ClaudeClient(key, m, apiBaseUrl), m, budget.value.toDouble(), swedish, deviceInfo(), dao, ops,
+            )
+        )
+        if (setup) job?.invokeOnCompletion { AdbManager.autoPair = false }
+        return job
+    }
+
+    val controlError = MutableStateFlow<String?>(null)
+
+    fun startTask(title: String, task: String) {
+        if (agent.value.running || auto.value.running || work.value.running || task.isBlank()) return
+        viewModelScope.launch { launchTask(title, task, setup = false) }
+    }
+
+    /** Claude turns on wireless debugging and opens the code box; the app pairs by itself. */
+    fun connectWithClaude() {
+        if (agent.value.running || auto.value.running) return
+        viewModelScope.launch {
+            if (AdbManager.canSwitchOnWireless() && AdbManager.connect(switchOn = true)) return@launch
+            launchTask(getApplication<Application>().getString(R.string.task_connect), AgentTasks.SETUP, setup = true)
+        }
+    }
+
+    fun stopAgent() {
+        AgentRunner.stop()
+        if (auto.value.running) cancelAutopilot()
+    }
+
+    fun dismissAgent() = AgentRunner.dismiss()
+
+    /** With a connection, the app can switch on its own screen control. Goes through the normal confirmation. */
+    fun planEnableControl() {
+        viewModelScope.launch {
+            val current = ops.readSetting("secure enabled_accessibility_services") ?: return@launch
+            val list = current.split(':').filter { it.isNotBlank() && it != "null" }
+            val value = (list + PhoneControlService.COMPONENT).distinct().joinToString(":")
+            pendingPlan.value = listOf(
+                Planned(Ops.SETTING, "secure enabled_accessibility_services", "enabled_accessibility_services", newValue = value),
+                Planned(Ops.SETTING, "secure accessibility_enabled", "accessibility_enabled", newValue = "1"),
+            )
+        }
+    }
+
     // ---- Autopilot: the AI does everything, inside the fixed rules ----
-    enum class AutoStage { IDLE, SCAN, RESEARCH, CLEAN, DONE, FAILED }
+    enum class AutoStage { IDLE, CONNECT, SCAN, RESEARCH, CLEAN, CONTROL, DONE, FAILED }
 
     data class AutoState(val stage: AutoStage = AutoStage.IDLE, val error: String? = null, val planned: Int = 0) {
-        val running get() = stage == AutoStage.SCAN || stage == AutoStage.RESEARCH || stage == AutoStage.CLEAN
+        val running get() = stage != AutoStage.IDLE && stage != AutoStage.DONE && stage != AutoStage.FAILED
     }
 
     val auto = MutableStateFlow(AutoState())
     private var autoJob: Job? = null
 
     /**
-     * One confirmation, then: scan, research, remove everything the rules allow
-     * (exactly what the review list would pre-tick) and optionally optimise.
+     * One confirmation, then: connect if needed, scan, research, remove everything
+     * the rules allow (exactly what the review list would pre-tick), optimise, and
+     * with [control] let Claude go through the settings on the screen.
      * It goes through the same guarded, logged and undoable operations as the manual steps.
      */
-    fun startAutopilot(optimize: Boolean) {
-        if (auto.value.running || scanning.value || research.value.running || work.value.running) return
-        shellProblem()?.let {
-            auto.value = AutoState(AutoStage.FAILED, it)
-            return
-        }
+    fun startAutopilot(optimize: Boolean, control: Boolean = false) {
+        if (auto.value.running || scanning.value || research.value.running || work.value.running || agent.value.running) return
         if (apiKeyOverride == null && !prefs.hasApiKey()) {
             auto.value = AutoState(AutoStage.FAILED, KEY_UNREADABLE)
             return
         }
-        auto.value = AutoState(AutoStage.SCAN)
+        val problem = shellProblem()
+        // Without a connection Claude can make one, if it may operate the screen.
+        if (problem != null && !(problem == ERR_SHIZUKU && control && AgentRunner.available)) {
+            auto.value = AutoState(AutoStage.FAILED, problem)
+            return
+        }
+        auto.value = AutoState(if (problem == null) AutoStage.SCAN else AutoStage.CONNECT)
         autoJob = viewModelScope.launch {
+            fun fail(why: String) {
+                auto.value = AutoState(AutoStage.FAILED, why)
+            }
             try {
+                if (problem != null) {
+                    val connected = AdbManager.canSwitchOnWireless() && AdbManager.connect(switchOn = true)
+                    if (!connected) {
+                        val job = launchTask(getApplication<Application>().getString(R.string.task_connect), AgentTasks.SETUP, setup = true)
+                            ?: return@launch fail(controlError.value ?: ERR_CONTROL)
+                        job.join()
+                    }
+                    shellProblem()?.let { return@launch fail(agent.value.error ?: it) }
+                    AgentRunner.dismiss()
+                }
+                auto.value = AutoState(AutoStage.SCAN)
                 startScan()
                 scanning.first { !it }
-                scanError.value?.let {
-                    auto.value = AutoState(AutoStage.FAILED, it)
-                    return@launch
-                }
+                scanError.value?.let { return@launch fail(it) }
                 auto.value = AutoState(AutoStage.RESEARCH)
                 startResearch()
                 research.first { !it.running }
-                research.value.error?.let {
-                    auto.value = AutoState(AutoStage.FAILED, it)
-                    return@launch
-                }
+                research.value.error?.let { return@launch fail(it) }
                 // Wait until the list reflects everything the research stored.
                 val stored = dao.analysesNow().size
                 analyses.first { it.size >= stored }
@@ -411,15 +500,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val remove = rows.value.filter { it.defaultChecked }.map { it.app.pkg }.toSet()
                 val plan = cleanPlan(remove) +
                     if (optimize) optimizePlan(animations = true, dns = true, overlay = true, background = true, skip = remove) else emptyList()
-                if (plan.isEmpty()) {
-                    auto.value = AutoState(AutoStage.DONE)
-                    return@launch
+                var error: String? = null
+                if (plan.isNotEmpty()) {
+                    auto.value = AutoState(AutoStage.CLEAN, planned = plan.size)
+                    pendingPlan.value = plan
+                    confirmPlan()
+                    work.first { it.visible && !it.running }
+                    error = work.value.error
                 }
-                auto.value = AutoState(AutoStage.CLEAN, planned = plan.size)
-                pendingPlan.value = plan
-                confirmPlan()
-                work.first { it.visible && !it.running }
-                auto.value = AutoState(AutoStage.DONE, error = work.value.error, planned = plan.size)
+                if (control && AgentRunner.available) {
+                    auto.value = AutoState(AutoStage.CONTROL, planned = plan.size)
+                    launchTask(getApplication<Application>().getString(R.string.task_everything), AgentTasks.EVERYTHING, setup = false)?.join()
+                    error = error ?: agent.value.error ?: controlError.value
+                }
+                auto.value = AutoState(AutoStage.DONE, error = error, planned = plan.size)
             } catch (e: CancellationException) {
                 auto.value = AutoState()
                 throw e
@@ -429,6 +523,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelAutopilot() {
         autoJob?.cancel()
+        AgentRunner.stop()
         cancelResearch()
     }
 
@@ -567,6 +662,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             onScanLoaded()
         }
+        // Keep the app alive while anything is going on.
+        viewModelScope.launch {
+            combine(combine(scanning, research, work) { s, r, w -> s || r.running || w.running }, auto, agent) { busy, a, g ->
+                busy || a.running || g.running
+            }.collect { WorkService.update(app, it) }
+        }
+        // First connection: get the right to switch wireless debugging on again after a restart.
+        viewModelScope.launch {
+            adbState.first { it == AdbState.READY }
+            if (!AdbManager.canSwitchOnWireless()) {
+                val cmd = "pm grant ${BuildConfig.APPLICATION_ID} android.permission.WRITE_SECURE_SETTINGS"
+                val r = runCatching { ShellHub.exec(cmd) }.getOrNull()
+                dao.insertLog(
+                    com.phonecleaner.ai.data.LogEntity(time = System.currentTimeMillis(), command = cmd, result = r?.output.orEmpty().take(500), ok = r?.ok == true)
+                )
+            }
+        }
     }
 
     /** Overridden in tests to point at a local server. */
@@ -581,6 +693,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val BATCH_SIZE = 15
         const val ERR_SHIZUKU = "Shizuku"
         const val ERR_ROOT = "Root"
+        const val ERR_CONTROL = "Control"
         const val KEY_UNREADABLE = "KEY_UNREADABLE"
     }
 }

@@ -73,7 +73,7 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
             // The Android build of Conscrypt has no native library on the build machine.
-            all { it.systemProperty("robolectric.conscryptMode", "OFF") }
+            all { it.systemProperty("robolectric.conscryptMode", "OFF"); it.maxParallelForks = 3 }
         }
     }
 

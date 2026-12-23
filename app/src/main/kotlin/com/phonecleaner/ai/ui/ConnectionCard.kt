@@ -3,6 +3,7 @@ package com.phonecleaner.ai.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,7 +11,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
@@ -40,6 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.MainViewModel.AutoStage
 import com.phonecleaner.ai.R
+import com.phonecleaner.ai.Screen
+import com.phonecleaner.ai.adb.AdbManager
 import com.phonecleaner.ai.adb.AdbState
 import com.phonecleaner.ai.adb.PairingService
 import com.phonecleaner.ai.ai.Usage
@@ -70,6 +78,7 @@ fun ConnectionCard(vm: MainViewModel) {
         }
     }
     fun startPairing() {
+        AdbManager.autoPair = true
         val needsAsk = Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needsAsk) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -182,36 +191,113 @@ fun ConnectionCard(vm: MainViewModel) {
     }
 }
 
+@Composable
+fun ConnectionScreen(vm: MainViewModel) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { ConnectionCard(vm) }
+}
+
+/** The three things that must be in place, each with one button. Everything is done on this phone. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SetupCard(vm: MainViewModel) {
+    val ready by vm.shellReady.collectAsStateWithLifecycle()
+    val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
+    val control by vm.controlOn.collectAsStateWithLifecycle()
+    val adb by vm.adbState.collectAsStateWithLifecycle()
+    val agent by vm.agent.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val allDone = ready && hasKey && control
+
+    SectionCard(
+        stringResource(if (allDone) R.string.setup_done else R.string.setup_title),
+        container = if (allDone) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        SetupRow(hasKey, stringResource(R.string.setup_key), if (hasKey) null else stringResource(R.string.setup_key_info))
+        if (!hasKey) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.go(Screen.SETTINGS) }) { Text(stringResource(R.string.setup_key_enter)) }
+            OutlinedButton(onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.claude.com/settings/keys"))) }
+            }) { Text(stringResource(R.string.setup_key_get)) }
+        }
+
+        SetupRow(control, stringResource(R.string.setup_control), if (control) null else stringResource(R.string.setup_control_info))
+        if (!control) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (ready) Button(onClick = { vm.planEnableControl() }) { Text(stringResource(R.string.setup_control_direct)) }
+            else Button(onClick = {
+                runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            }) { Text(stringResource(R.string.setup_control_on)) }
+            OutlinedButton(onClick = {
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+                }
+            }) { Text(stringResource(R.string.setup_control_restricted)) }
+        }
+
+        SetupRow(ready, stringResource(R.string.setup_connection), if (ready) null else stringResource(R.string.setup_connection_info))
+        if (!ready) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { vm.connectWithClaude() },
+                enabled = hasKey && control && !agent.running && adb != AdbState.SEARCHING && adb != AdbState.CONNECTING,
+            ) { Text(stringResource(R.string.setup_connection_claude)) }
+            OutlinedButton(onClick = { vm.go(Screen.CONNECTION) }) { Text(stringResource(R.string.setup_connection_self)) }
+        } else TextButton(onClick = { vm.go(Screen.CONNECTION) }) { Text(stringResource(R.string.setup_connection_details)) }
+        AgentError(vm)
+    }
+}
+
+@Composable
+private fun SetupRow(done: Boolean, title: String, info: String?) {
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Top) {
+        Text(if (done) "✓" else "○", Modifier.padding(end = 10.dp), style = MaterialTheme.typography.titleMedium)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (info != null) Text(info, Modifier.padding(top = 2.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+fun errorText(code: String): String = when (code) {
+    MainViewModel.ERR_SHIZUKU -> stringResource(R.string.need_shizuku)
+    MainViewModel.ERR_ROOT -> stringResource(R.string.err_root)
+    MainViewModel.ERR_CONTROL -> stringResource(R.string.err_control)
+    MainViewModel.KEY_UNREADABLE -> stringResource(R.string.research_need_key)
+    else -> stringResource(R.string.error_fmt, code)
+}
+
+@Composable
+fun AgentError(vm: MainViewModel) {
+    val err by vm.controlError.collectAsStateWithLifecycle()
+    err?.let { Text(errorText(it), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
+}
+
 /** One button that lets the AI do the whole job inside the fixed rules. */
 @Composable
 fun AutopilotCard(vm: MainViewModel) {
     val ready by vm.shellReady.collectAsStateWithLifecycle()
     val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
+    val controlOn by vm.controlOn.collectAsStateWithLifecycle()
     val auto by vm.auto.collectAsStateWithLifecycle()
+    val agent by vm.agent.collectAsStateWithLifecycle()
     val research by vm.research.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
+    val budget by vm.budget.collectAsStateWithLifecycle()
     var optimize by rememberSaveable { mutableStateOf(true) }
+    var control by rememberSaveable { mutableStateOf(true) }
     var confirm by rememberSaveable { mutableStateOf(false) }
 
     SectionCard(stringResource(R.string.auto_title)) {
         BodyText(stringResource(R.string.auto_intro))
-        when {
-            !ready -> BodyText(stringResource(R.string.need_shizuku))
-            !hasKey -> BodyText(stringResource(R.string.research_need_key))
-        }
-        Row(
-            Modifier.fillMaxWidth().toggleable(value = optimize, enabled = !auto.running, onValueChange = { optimize = it }).padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(checked = optimize, onCheckedChange = null, enabled = !auto.running, modifier = Modifier.padding(end = 12.dp))
-            Text(stringResource(R.string.auto_also_optimize))
-        }
+        AutoOption(optimize, !auto.running, stringResource(R.string.auto_also_optimize)) { optimize = it }
+        AutoOption(control && controlOn, !auto.running && controlOn, stringResource(R.string.auto_also_control)) { control = it }
         if (auto.running) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             val stage = when (auto.stage) {
+                AutoStage.CONNECT -> stringResource(R.string.auto_stage_connect) + " " + agent.status
                 AutoStage.SCAN -> stringResource(R.string.auto_stage_scan)
                 AutoStage.RESEARCH -> stringResource(R.string.auto_stage_research, research.batchesDone, research.batchesTotal) + "  " +
                     String.format(Locale.US, "$%.2f", research.usage.costUsd(model))
+                AutoStage.CONTROL -> stringResource(R.string.auto_stage_control) + " " + agent.status
                 else -> stringResource(R.string.auto_stage_clean, auto.planned)
             }
             BodyText(stage)
@@ -219,22 +305,19 @@ fun AutopilotCard(vm: MainViewModel) {
                 Text(stringResource(R.string.cancel))
             }
         } else {
-            Button(onClick = { confirm = true }, enabled = ready && hasKey, modifier = Modifier.padding(top = 8.dp)) {
-                Text(stringResource(R.string.auto_start))
-            }
+            Button(
+                onClick = { confirm = true },
+                enabled = hasKey && !agent.running && (ready || (control && controlOn)),
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text(stringResource(R.string.auto_start)) }
             when (auto.stage) {
-                AutoStage.DONE -> BodyText(stringResource(R.string.auto_done, auto.planned))
-                AutoStage.FAILED -> Text(
-                    when (auto.error) {
-                        MainViewModel.ERR_SHIZUKU -> stringResource(R.string.need_shizuku)
-                        MainViewModel.ERR_ROOT -> stringResource(R.string.err_root)
-                        MainViewModel.KEY_UNREADABLE -> stringResource(R.string.research_need_key)
-                        else -> stringResource(R.string.error_fmt, auto.error.orEmpty())
-                    },
-                    Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error,
-                )
+                AutoStage.DONE -> {
+                    BodyText(stringResource(R.string.auto_done, auto.planned))
+                    if (agent.finished) BodyText(agent.summary)
+                }
                 else -> {}
             }
+            auto.error?.let { Text(errorText(it), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
         }
     }
 
@@ -242,17 +325,34 @@ fun AutopilotCard(vm: MainViewModel) {
         onDismissRequest = { confirm = false },
         title = { Text(stringResource(R.string.auto_confirm_title)) },
         text = {
-            Text(
-                stringResource(
-                    R.string.auto_confirm_text,
-                    String.format(Locale.US, "$%.2f", Usage.TYPICAL_BATCH.costUsd(model)),
-                    MainViewModel.BATCH_SIZE,
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    stringResource(
+                        R.string.auto_confirm_text,
+                        String.format(Locale.US, "$%.2f", Usage.TYPICAL_BATCH.costUsd(model)),
+                        MainViewModel.BATCH_SIZE,
+                    )
                 )
-            )
+                if (control && controlOn) Text(
+                    stringResource(R.string.auto_confirm_control, String.format(Locale.US, "$%.2f", budget)),
+                    Modifier.padding(top = 12.dp),
+                )
+            }
         },
         confirmButton = {
-            Button(onClick = { confirm = false; vm.startAutopilot(optimize) }) { Text(stringResource(R.string.auto_confirm_yes)) }
+            Button(onClick = { confirm = false; vm.startAutopilot(optimize, control && controlOn) }) { Text(stringResource(R.string.auto_confirm_yes)) }
         },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+@Composable
+private fun AutoOption(checked: Boolean, enabled: Boolean, text: String, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, onValueChange = onChange).padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(end = 12.dp))
+        Text(text)
+    }
 }

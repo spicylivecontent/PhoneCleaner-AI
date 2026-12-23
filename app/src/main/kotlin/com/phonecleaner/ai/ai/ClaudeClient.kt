@@ -20,21 +20,38 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Models offered in settings, with first-party API prices in USD per million tokens. */
-enum class ClaudeModel(val id: String, val title: String, val inPrice: Double, val outPrice: Double, val fallbacks: Boolean) {
-    OPUS("claude-opus-5-5", "Claude Opus 5.5", 4.0, 20.0, true),
-    SONNET("claude-sonnet-5-5", "Claude Sonnet 5.5", 2.0, 10.0, true),
-    HAIKU("claude-haiku-5-5", "Claude Haiku 5.5", 0.10, 0.50, false);
+enum class ClaudeModel(
+    val id: String, val title: String, val inPrice: Double, val outPrice: Double,
+    /** Price for reading cached input. Writing it costs 1.25 times the input price. */
+    val cacheReadPrice: Double,
+    val fallbacks: Boolean,
+) {
+    OPUS("claude-opus-5-6", "Claude Opus 5.6", 4.0, 20.0, 0.20, true),
+    SONNET("claude-sonnet-5-6", "Claude Sonnet 5.6", 2.0, 10.0, 0.10, true),
+    HAIKU("claude-haiku-5-5", "Claude Haiku 5.5", 0.10, 0.50, 0.01, false);
 
     companion object {
-        fun of(id: String) = entries.firstOrNull { it.id == id } ?: OPUS
+        /** Also understands model names saved by earlier versions of the app. */
+        fun of(id: String) = entries.firstOrNull { it.id == id }
+            ?: entries.firstOrNull { id.contains(it.name.lowercase()) } ?: OPUS
     }
 }
 
-data class Usage(val inputTokens: Long = 0, val outputTokens: Long = 0, val searches: Long = 0) {
-    operator fun plus(o: Usage) = Usage(inputTokens + o.inputTokens, outputTokens + o.outputTokens, searches + o.searches)
+data class Usage(
+    val inputTokens: Long = 0, val outputTokens: Long = 0, val searches: Long = 0,
+    val cacheWrite: Long = 0, val cacheRead: Long = 0,
+    /** Added on top, for requests in a higher price bracket. */
+    val surchargeUsd: Double = 0.0,
+) {
+    operator fun plus(o: Usage) = Usage(
+        inputTokens + o.inputTokens, outputTokens + o.outputTokens, searches + o.searches,
+        cacheWrite + o.cacheWrite, cacheRead + o.cacheRead, surchargeUsd + o.surchargeUsd,
+    )
 
-    fun costUsd(m: ClaudeModel) =
-        inputTokens / 1e6 * m.inPrice + outputTokens / 1e6 * m.outPrice + searches * SEARCH_PRICE
+    val totalInput get() = inputTokens + cacheWrite + cacheRead
+
+    fun costUsd(m: ClaudeModel) = inputTokens / 1e6 * m.inPrice + cacheWrite / 1e6 * m.inPrice * 1.25 +
+        cacheRead / 1e6 * m.cacheReadPrice + outputTokens / 1e6 * m.outPrice + searches * SEARCH_PRICE + surchargeUsd
 
     companion object {
         /** Web search costs 10 USD per 1,000 searches. */
@@ -99,7 +116,7 @@ class ClaudeClient(
     private fun errorMessage(body: String): String =
         runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrDefault(body.take(300))
 
-    private suspend fun post(body: JSONObject): JSONObject {
+    private suspend fun post(body: JSONObject, resendAfterDrop: Boolean = false): JSONObject {
         var attempt = 0
         while (true) {
             attempt++
@@ -114,7 +131,7 @@ class ClaudeClient(
                 // Only retry when the request cannot have reached the API. A dropped
                 // connection after that may already have been billed, so it is not repeated.
                 val notSent = e is java.net.ConnectException || e is java.net.UnknownHostException
-                if (!notSent || attempt >= 3) throw ClaudeException(ClaudeException.Kind.NETWORK, e.message ?: e.javaClass.simpleName)
+                if (!(notSent || resendAfterDrop) || attempt >= 3) throw ClaudeException(ClaudeException.Kind.NETWORK, e.message ?: e.javaClass.simpleName)
                 delay(3000L * attempt)
                 continue
             }
@@ -129,11 +146,23 @@ class ClaudeClient(
         }
     }
 
-    private fun usageOf(resp: JSONObject): Usage {
-        val u = resp.optJSONObject("usage") ?: return Usage()
-        val input = u.optLong("input_tokens") + u.optLong("cache_creation_input_tokens") + u.optLong("cache_read_input_tokens")
-        val searches = u.optJSONObject("server_tool_use")?.optLong("web_search_requests") ?: 0L
-        return Usage(input, u.optLong("output_tokens"), searches)
+    /**
+     * One turn of the phone-control conversation. [messages] must only ever be
+     * appended to between calls. At most one tool call comes back per turn.
+     */
+    suspend fun agentTurn(system: String, tools: JSONArray, messages: JSONArray): JSONObject {
+        val body = JSONObject()
+            .put("model", model.id)
+            .put("max_tokens", MAX_TOKENS)
+            .put("cache_control", JSONObject().put("type", "ephemeral"))
+            .put("system", system)
+            .put("output_config", JSONObject().put("effort", "medium"))
+            .put("tools", tools)
+            .put("tool_choice", JSONObject().put("type", "auto").put("disable_parallel_tool_use", true))
+            .put("messages", messages)
+        if (model.fallbacks) body.put("fallbacks", "default")
+        // Small requests: repeating one after a dropped mobile connection costs little and saves the run.
+        return post(body, resendAfterDrop = true)
     }
 
     suspend fun analyze(batch: List<AppInfo>, scan: ScanResult, swedish: Boolean): BatchResult {
@@ -182,7 +211,7 @@ class ClaudeClient(
                 }
                 throw ClaudeException(e.kind, msg, usage)
             }
-            usage += usageOf(resp)
+            usage += usageOf(resp, model)
             val stop = resp.optString("stop_reason")
             if (stop == "refusal") throw ClaudeException(ClaudeException.Kind.REFUSED, "the model declined this batch", usage)
             if (stop == "pause_turn") {
@@ -210,6 +239,18 @@ class ClaudeClient(
     }
 
     companion object {
+        fun usageOf(resp: JSONObject, model: ClaudeModel): Usage {
+            val u = resp.optJSONObject("usage") ?: return Usage()
+            val searches = u.optJSONObject("server_tool_use")?.optLong("web_search_requests") ?: 0L
+            val base = Usage(
+                u.optLong("input_tokens"), u.optLong("output_tokens"), searches,
+                u.optLong("cache_creation_input_tokens"), u.optLong("cache_read_input_tokens"),
+            )
+            // Haiku costs five times as much for prompts over 100,000 tokens.
+            val long = model == ClaudeModel.HAIKU && base.totalInput > 100_000
+            return if (long) base.copy(surchargeUsd = (base.costUsd(model) - searches * Usage.SEARCH_PRICE) * 4) else base
+        }
+
         private const val API_VERSION = "2026-10-21"
         private const val FALLBACK_BETA = "server-side-fallback-2026-07-01"
         private const val MAX_TOKENS = 16000

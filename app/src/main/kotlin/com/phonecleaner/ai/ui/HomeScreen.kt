@@ -40,8 +40,9 @@ fun HomeScreen(vm: MainViewModel) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(stringResource(R.string.home_intro), style = MaterialTheme.typography.bodyLarge)
-        ConnectionCard(vm)
+        SetupCard(vm)
         AutopilotCard(vm)
+        StepButton(stringResource(R.string.step_control), stringResource(R.string.control_subtitle)) { vm.go(com.phonecleaner.ai.Screen.CONTROL) }
         HomeSteps(vm)
         Text(
             "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · " +

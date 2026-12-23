@@ -37,6 +37,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
     val dns by vm.dnsHost.collectAsStateWithLifecycle()
+    val budget by vm.budget.collectAsStateWithLifecycle()
     val keyTest by vm.keyTest.collectAsStateWithLifecycle()
     var keyInput by remember { mutableStateOf("") }
     var dnsInput by remember(dns) { mutableStateOf(dns) }
@@ -106,6 +107,26 @@ fun SettingsScreen(vm: MainViewModel) {
                 Text(stringResource(R.string.settings_cache_clear))
             }
         }
+        SectionCard(stringResource(R.string.settings_budget)) {
+            BodyText(stringResource(R.string.settings_budget_info))
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1f, 2f, 5f, 10f).forEach { v ->
+                    val label = "$" + v.toInt()
+                    if (v == budget) Button(onClick = {}) { Text(label) }
+                    else OutlinedButton(onClick = { vm.setBudget(v) }) { Text(label) }
+                }
+            }
+        }
         BodyText(stringResource(R.string.settings_language_info))
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            OutlinedButton(onClick = {
+                runCatching {
+                    ctx.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APP_LOCALE_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}"))
+                    )
+                }
+            }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.settings_language_button)) }
+        }
     }
 }

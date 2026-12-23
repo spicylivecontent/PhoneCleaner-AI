@@ -25,6 +25,11 @@ class Prefs(context: Context) {
         get() = sp.getString("dns", DEFAULT_DNS) ?: DEFAULT_DNS
         set(v) = sp.edit().putString("dns", v).apply()
 
+    /** The most one phone-control task may cost, in USD. */
+    var budgetUsd: Float
+        get() = sp.getFloat("budget", 2f)
+        set(v) = sp.edit().putFloat("budget", v).apply()
+
     fun hasApiKey() = sp.contains("key_ct")
 
     fun apiKey(): String? {
@@ -66,7 +71,7 @@ class Prefs(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_MODEL = "claude-opus-5-5"
+        const val DEFAULT_MODEL = "claude-opus-5-6"
         const val DEFAULT_DNS = "dns.adguard-dns.com"
         private const val ALIAS = "pca_api_key"
         private const val TRANSFORM = "AES/GCM/NoPadding"

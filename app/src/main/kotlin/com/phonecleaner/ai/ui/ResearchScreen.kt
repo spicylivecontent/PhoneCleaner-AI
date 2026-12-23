@@ -95,7 +95,7 @@ fun ResearchScreen(vm: MainViewModel) {
                 BodyText(
                     stringResource(
                         R.string.research_cost_fmt,
-                        usd(state.usage.costUsd(model)), state.usage.inputTokens,
+                        usd(state.usage.costUsd(model)), state.usage.totalInput,
                         state.usage.outputTokens, state.usage.searches,
                     )
                 )

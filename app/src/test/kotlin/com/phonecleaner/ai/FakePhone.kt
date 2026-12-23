@@ -72,6 +72,8 @@ class FakePhone : Shell {
             c.startsWith("dumpsys ") -> ok(dumps[c.removePrefix("dumpsys ")] ?: "")
             c.startsWith("getprop ") -> ok(props[c.removePrefix("getprop ")] ?: "")
             failReadsOf != null && (c.startsWith("settings get ") || c.startsWith("appops get ")) && c.contains(failReadsOf!!) -> fail("Exception: transient", 255)
+            c.startsWith("settings list ") -> ok(settings.filterKeys { it.startsWith(c.removePrefix("settings list ") + " ") }
+                .map { "${it.key.substringAfter(' ')}=${it.value}" }.joinToString("\n"))
             c.startsWith("settings get ") -> ok(settings[c.removePrefix("settings get ")] ?: "null")
             c.startsWith("settings put ") -> {
                 val parts = c.removePrefix("settings put ").split(" ", limit = 3)
@@ -147,7 +149,7 @@ class FakePhone : Shell {
 
     companion object {
         /** Commands that cannot change anything on the phone. */
-        val READ_ONLY = Regex("^(id$|pm list packages |appops query-op |appops get |dumpsys |settings get |getprop |cmd role get-role-holders )")
+        val READ_ONLY = Regex("^(id$|pm list packages |appops query-op |appops get |dumpsys |settings get |settings list |getprop |cmd role get-role-holders )")
     }
 }
 

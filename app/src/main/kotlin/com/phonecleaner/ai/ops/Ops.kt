@@ -149,9 +149,9 @@ class Ops(
         // System apps can always come back with "pm install-existing". Apps the user
         // installed need their APK saved and a proven way to install it again;
         // without that they are only disabled.
-        val canUninstall = app.isSystem || (backupApk(pkg) && canReinstall(pkg))
+        val canUninstall = app.isSystem || (backupApk(pkg) && canReinstall(pkg, app.installer.orEmpty()))
         if (canUninstall) {
-            val id = dao.insertChange(ChangeEntity(time = now, kind = UNINSTALL, target = pkg, label = app.label, detail = "", originalValue = "installed", newValue = "uninstalled"))
+            val id = dao.insertChange(ChangeEntity(time = now, kind = UNINSTALL, target = pkg, label = app.label, detail = app.installer.orEmpty(), originalValue = "installed", newValue = "uninstalled"))
             val r = sh("pm uninstall -k --user 0 $pkg")
             if (r.output.lineSequence().any { it.trim() == "Success" }) return UNINSTALL
             dao.deleteChange(id)
@@ -193,13 +193,23 @@ class Ops(
         return r.ok && (after == p.newValue || after != null)
     }
 
+    /** Records a setting that was changed by tapping in Settings, so it can be undone like the rest. */
+    suspend fun recordExternal(target: String, before: String, after: String) {
+        if (!Regex("^(global|secure|system) [A-Za-z0-9_.]+$").matches(target)) return
+        val existing = dao.activeChangeFor(SETTING, target, "")
+        if (existing != null) dao.updateNewValue(existing.id, after)
+        else dao.insertChange(
+            ChangeEntity(time = System.currentTimeMillis(), kind = SETTING, target = target, label = target.substringAfter(' '), detail = "", originalValue = before, newValue = after)
+        )
+    }
+
     /** Undoes one recorded change. */
     suspend fun revert(c: ChangeEntity): Boolean {
         val ok = when (c.kind) {
             UNINSTALL -> {
                 if (!Parsers.isValidPackage(c.target)) return false
                 val r = sh("pm install-existing --user 0 ${c.target}")
-                if (r.output.contains("installed for user")) true else reinstallFromBackup(c.target)
+                if (r.output.contains("installed for user")) true else reinstallFromBackup(c.target, c.detail)
             }
             DISABLE -> Parsers.isValidPackage(c.target) &&
                 sh("pm enable --user 0 ${c.target}").output.contains("new state: enabled")
@@ -222,22 +232,25 @@ class Ops(
      * Proves the undo path before anything is removed: reinstalls the app's own
      * APK over itself. Some phones (Xiaomi without "Install via USB") block this.
      */
-    private suspend fun canReinstall(pkg: String): Boolean =
-        shellInstallWorks ?: installFromBackup(pkg).also { shellInstallWorks = it }
+    private suspend fun canReinstall(pkg: String, installer: String): Boolean =
+        shellInstallWorks ?: installFromBackup(pkg, installer).also { shellInstallWorks = it }
 
-    private suspend fun installFromBackup(pkg: String): Boolean {
+    private suspend fun installFromBackup(pkg: String, installer: String): Boolean {
+        // Keep the original store as installer, so the app goes on getting updates.
+        val from = if (Parsers.isValidPackage(installer)) "-i $installer " else ""
         val dir = "$APK_BACKUP_DIR/$pkg"
         val r = sh(
             "ls $dir/*.apk >/dev/null 2>&1 || exit 3; " +
-                "S=\$(pm install-create -r --user 0 | sed 's/[^0-9]//g'); [ -n \"\$S\" ] || exit 4; " +
+                "S=\$(pm install-create -r $from--user 0 2>/dev/null | sed -n 's/.*\\[\\([0-9]*\\)\\].*/\\1/p'); " +
+                "[ -n \"\$S\" ] || S=\$(pm install-create -r --user 0 | sed -n 's/.*\\[\\([0-9]*\\)\\].*/\\1/p'); [ -n \"\$S\" ] || exit 4; " +
                 "for f in $dir/*.apk; do pm install-write -S \$(stat -c %s \"\$f\") \$S \$(basename \"\$f\") \"\$f\" || { pm install-abandon \$S >/dev/null 2>&1; exit 5; }; done; " +
                 "pm install-commit \$S || { pm install-abandon \$S >/dev/null 2>&1; exit 6; }"
         )
         return r.ok && r.output.lineSequence().lastOrNull { it.isNotBlank() }?.trim()?.startsWith("Success") == true
     }
 
-    private suspend fun reinstallFromBackup(pkg: String): Boolean {
-        val ok = installFromBackup(pkg)
+    private suspend fun reinstallFromBackup(pkg: String, installer: String): Boolean {
+        val ok = installFromBackup(pkg, installer)
         if (ok) sh("rm -rf $APK_BACKUP_DIR/$pkg")
         return ok
     }

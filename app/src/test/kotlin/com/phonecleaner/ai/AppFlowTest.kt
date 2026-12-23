@@ -359,4 +359,53 @@ class AppFlowTest {
         assertEquals(MainViewModel.ERR_SHIZUKU, vm.auto.value.error)
         assertTrue(phone.commands.isEmpty())
     }
+
+    @Test fun claudeOperatesThePhoneAfterCleaningAndItsSettingsCanBeUndone() {
+        val server = okhttp3.mockwebserver.MockWebServer().apply { start() }
+        val screens = FakeScreens().apply { pkg = "com.android.settings" }
+        com.phonecleaner.ai.control.AgentRunner.testControl = screens
+        try {
+            scan(); research()
+            phone.settings["secure personalized_ad_enabled"] = "1"
+            phone.settings["system last_seen_time"] = "1"
+            // Tapping the row changes a real setting behind the scenes.
+            screens.onTap = { phone.settings["secure personalized_ad_enabled"] = "0"; phone.settings["system last_seen_time"] = "2" }
+            for (b in listOf(
+                Turns.call("open_settings", "page" to "privacy"), Turns.call("tap", "element" to 1),
+                Turns.call("change_setting", "namespace" to "global", "key" to "wifi_scan_always_enabled", "value" to "0"), Turns.done("Klart"),
+            )) server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(b))
+            vm.apiBaseUrl = server.url("").toString().trimEnd('/')
+            vm.apiKeyOverride = "sk-ant-test"
+            vm.startAutopilot(optimize = false, control = true)
+            await("autopilot", 60_000) { !vm.auto.value.running }
+            assertEquals(vm.auto.value.error, MainViewModel.AutoStage.DONE, vm.auto.value.stage)
+            assertTrue(vm.agent.value.toString(), vm.agent.value.finished && vm.agent.value.success)
+            assertEquals("0", phone.settings["global wifi_scan_always_enabled"])
+            await("changes") { vm.changes.value.any { it.target == "secure personalized_ad_enabled" } }
+            assertTrue(vm.changes.value.none { it.target.contains("last_seen") })
+            assertEquals(1, vm.changes.value.count { it.target == "global wifi_scan_always_enabled" })
+            await("log") { vm.logs.value.any { it.result.contains("Få rekommendationer") } }
+
+            vm.dismissWork()
+            vm.planRevert(vm.changes.value.filter { !it.reverted })
+            vm.confirmRevert()
+            finishWork()
+            assertTrue(vm.work.value.failed.toString(), vm.work.value.failed.isEmpty())
+            assertEquals("1", phone.settings["secure personalized_ad_enabled"])
+            assertFalse(phone.settings.containsKey("global wifi_scan_always_enabled"))
+            assertTrue(phone.pkgs.values.all { it.installed && it.enabled })
+        } finally {
+            com.phonecleaner.ai.control.AgentRunner.testControl = null
+            com.phonecleaner.ai.control.AgentRunner.stop()
+            com.phonecleaner.ai.control.AgentRunner.dismiss()
+            server.shutdown()
+        }
+    }
+
+    @Test fun controlRefusesWhenSwitchedOff() {
+        vm.apiKeyOverride = "k"
+        vm.startTask("t", "gör något")
+        await("refused") { vm.controlError.value != null }
+        assertEquals(MainViewModel.ERR_CONTROL, vm.controlError.value)
+    }
 }

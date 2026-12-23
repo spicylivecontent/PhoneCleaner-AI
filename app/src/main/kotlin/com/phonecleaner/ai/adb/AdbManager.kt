@@ -1,7 +1,10 @@
 package com.phonecleaner.ai.adb
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import com.phonecleaner.ai.control.PairingDialog
 import com.phonecleaner.ai.shizuku.Shell
 import com.phonecleaner.ai.shizuku.ShellResult
 import com.phonecleaner.ai.shizuku.ShellService
@@ -10,6 +13,9 @@ import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import io.github.muntashirakon.adb.android.AdbMdns
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +70,41 @@ object AdbManager : Shell {
         app = context.applicationContext
     }
 
+    /** True while the user is connecting: the code box in Settings may then be read and used. */
+    @Volatile var autoPair = false
+    private var lastCode: String? = null
+    private var seenPort: Pair<Int, Long>? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Called with what the phone's own Settings app shows while [autoPair] is on. */
+    fun onPairingInfo(found: PairingDialog.Found) {
+        val port = found.port ?: return
+        if (isReady) {
+            autoPair = false
+            return
+        }
+        if (found.code == null) {
+            // The Wireless debugging page itself: this is the port to connect to.
+            seenPort = port to System.currentTimeMillis()
+            return
+        }
+        if (_state.value == AdbState.PAIRING || _state.value == AdbState.CONNECTING || found.code + port == lastCode) return
+        lastCode = found.code + port
+        scope.launch { if (pair(port, found.code)) autoPair = false }
+    }
+
+    fun canSwitchOnWireless() =
+        app.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Turns wireless debugging on again (it is off after every restart). Possible
+     * once the app has been connected before and was given the right to do it.
+     */
+    private fun switchOnWireless(): Boolean = canSwitchOnWireless() && runCatching {
+        Settings.Global.putInt(app.contentResolver, Settings.Global.ADB_ENABLED, 1)
+        Settings.Global.putInt(app.contentResolver, "adb_wifi_enabled", 1)
+    }.getOrDefault(false)
+
     val isReady get() = _state.value == AdbState.READY
 
     @androidx.annotation.VisibleForTesting
@@ -101,13 +142,21 @@ object AdbManager : Shell {
         }
     }
 
-    /** Connects to the phone's ADB service. [manualPort] skips discovery. */
-    suspend fun connect(manualPort: Int? = null): Boolean = connectLock.withLock {
+    private suspend fun findPort(switchOn: Boolean): Int? {
+        discover(AdbMdns.SERVICE_TYPE_TLS_CONNECT, if (switchOn && canSwitchOnWireless()) 3_000 else 8_000)?.let { return it }
+        // Discovery is unreliable on some phones: fall back to the port just seen in Settings.
+        seenPort?.let { (port, at) -> if (System.currentTimeMillis() - at < 300_000) return port }
+        if (switchOn && switchOnWireless()) return discover(AdbMdns.SERVICE_TYPE_TLS_CONNECT, 15_000)
+        return null
+    }
+
+    /** Connects to the phone's ADB service. [manualPort] skips discovery; [switchOn] may turn wireless debugging on. */
+    suspend fun connect(manualPort: Int? = null, switchOn: Boolean = false): Boolean = connectLock.withLock {
         withContext(Dispatchers.IO) {
             try {
                 _detail.value = null
                 _state.value = AdbState.SEARCHING
-                val port = manualPort ?: discover(AdbMdns.SERVICE_TYPE_TLS_CONNECT, 8_000)
+                val port = manualPort ?: findPort(switchOn)
                 if (port == null) {
                     _state.value = AdbState.NOT_FOUND
                     return@withContext false

@@ -64,18 +64,24 @@ class UiSmokeTest {
     }
 
     private fun walkThrough() {
-        vm = ViewModelProvider(rule.activity)[MainViewModel::class.java]
+        vm = ViewModelProvider(app as App)[MainViewModel::class.java]
         // Robolectric can hand a later test the previous test's files; always start from "not scanned".
         java.io.File(app.filesDir, "scan.json").delete()
         rule.runOnUiThread { vm.scan.value = null }
         rule.waitForIdle()
 
         // Start page without Shizuku: explains how to start it.
-        rule.onNodeWithText(str(R.string.conn_title)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.setup_title)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.setup_control_on)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.auto_title)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.step_control)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.err_control)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.task_ads)).performScrollTo().assertIsDisplayed()
+        rule.runOnUiThread { vm.go(Screen.HOME) }
+        rule.onNodeWithText(str(R.string.setup_connection_self)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.conn_pair_start)).assertIsDisplayed()
         rule.onNodeWithText("▸ " + str(R.string.conn_manual)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.conn_pair_button)).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.auto_title)).performScrollTo().assertIsDisplayed()
 
         phone = samplePhone(ApplicationProvider.getApplicationContext())
         ShizukuManager.setTestShell(phone)
@@ -83,6 +89,14 @@ class UiSmokeTest {
         rule.onNodeWithText(str(R.string.conn_ready_shizuku)).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(str(R.string.shizuku_test)).performScrollTo().performClick()
         waitFor("id output") { rule.onAllNodesWithText("uid=2000(shell) gid=2000(shell)").fetchSemanticsNodes().isNotEmpty() }
+
+        // With a connection, screen control can be switched on through the normal confirmation.
+        rule.runOnUiThread { vm.go(Screen.HOME) }
+        rule.onNodeWithText(str(R.string.setup_control_direct)).performScrollTo().performClick()
+        waitFor("control plan") { vm.pendingPlan.value != null }
+        rule.onNodeWithText("settings put secure accessibility_enabled '1'").assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.cancel)).performClick()
+        assertTrue(phone.mutating.isEmpty())
 
         // Scan screen: run the scan from its button.
         rule.onNodeWithText(str(R.string.step_scan)).performScrollTo().performClick()
@@ -99,6 +113,8 @@ class UiSmokeTest {
         rule.onAllNodesWithText(str(R.string.save))[0].performClick()
         rule.waitForIdle()
         rule.onNodeWithText(str(R.string.settings_cache_clear)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("$5").performScrollTo().performClick()
+        assertEquals(5f, vm.budget.value)
 
         // Research screen: plan and cost estimate.
         rule.runOnUiThread { vm.go(Screen.RESEARCH) }

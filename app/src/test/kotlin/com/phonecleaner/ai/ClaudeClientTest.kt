@@ -41,7 +41,7 @@ class ClaudeClientTest {
 
     private fun message(text: String, stop: String = "end_turn", input: Int = 1000, output: Int = 200, searches: Int = 2) =
         JSONObject()
-            .put("id", "msg_1").put("type", "message").put("role", "assistant").put("model", "claude-opus-5-5")
+            .put("id", "msg_1").put("type", "message").put("role", "assistant").put("model", "claude-opus-5-6")
             .put("stop_reason", stop)
             .put(
                 "content",
@@ -73,7 +73,7 @@ class ClaudeClientTest {
         assertEquals("2026-10-21", req.getHeader("anthropic-version"))
         assertEquals("server-side-fallback-2026-07-01", req.getHeader("anthropic-beta"))
         val body = JSONObject(req.body.readUtf8())
-        assertEquals("claude-opus-5-5", body.getString("model"))
+        assertEquals("claude-opus-5-6", body.getString("model"))
         assertEquals("default", body.getString("fallbacks"))
         assertEquals("medium", body.getJSONObject("output_config").getString("effort"))
         val tool = body.getJSONArray("tools").getJSONObject(0)
@@ -161,11 +161,11 @@ class ClaudeClientTest {
     }
 
     @Test fun keyTestUsesModelsEndpoint() = runBlocking {
-        server.enqueue(MockResponse().setBody("""{"id":"claude-opus-5-5"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"claude-opus-5-6"}"""))
         assertNull(client().testKey())
         val req = server.takeRequest()
         assertEquals("GET", req.method)
-        assertEquals("/v1/models/claude-opus-5-5", req.path)
+        assertEquals("/v1/models/claude-opus-5-6", req.path)
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"message":"invalid x-api-key"}}"""))
         assertEquals("401: invalid x-api-key", client().testKey())
     }

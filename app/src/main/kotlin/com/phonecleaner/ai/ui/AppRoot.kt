@@ -16,17 +16,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.phonecleaner.ai.App
 import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
 import com.phonecleaner.ai.Screen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(vm: MainViewModel = viewModel()) {
+fun AppRoot(vm: MainViewModel = viewModel(viewModelStoreOwner = App.instance)) {
     val screen by vm.screen.collectAsStateWithLifecycle()
     BackHandler(enabled = screen != Screen.HOME) { vm.go(Screen.HOME) }
     val title = when (screen) {
         Screen.HOME -> R.string.app_name
+        Screen.CONTROL -> R.string.step_control
+        Screen.CONNECTION -> R.string.conn_title
         Screen.SCAN -> R.string.step_scan
         Screen.RESEARCH -> R.string.step_research
         Screen.LIST -> R.string.step_list
@@ -51,6 +54,8 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
             PlanDialogs(vm)
             when (screen) {
                 Screen.HOME -> HomeScreen(vm)
+                Screen.CONTROL -> ControlScreen(vm)
+                Screen.CONNECTION -> ConnectionScreen(vm)
                 Screen.SCAN -> ScanScreen(vm)
                 Screen.RESEARCH -> ResearchScreen(vm)
                 Screen.LIST -> ListScreen(vm)
