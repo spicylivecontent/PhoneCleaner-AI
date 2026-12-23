@@ -322,4 +322,19 @@
     <string name="private_title">Privata appar</string>
     <string name="private_info">De här ser eller öppnar Claude aldrig. Bank-, id-, lösenords-, foto- och filappar ingår alltid. Lägg till andra, till exempel dina meddelanden.</string>
     <string name="private_choose">Välj appar</string>
+    <string name="todo_title">Min lista</string>
+    <string name="todo_subtitle">Din egen lista till Claude · %1$d att göra</string>
+    <string name="todo_intro">Skriv vad du vill att Claude ska göra på telefonen. Bocka för det som ska göras och starta: Claude tar en sak i taget, uppifrån.</string>
+    <string name="todo_hint">En sak per rad</string>
+    <string name="todo_add">Lägg till i listan</string>
+    <string name="todo_empty">Listan är tom. Till exempel: ”Stäng av ljudet för alla spel” eller ”Låt skärmen släckas efter 30 sekunder”.</string>
+    <string name="todo_start">Låt Claude göra det förbockade (%1$d)…</string>
+    <string name="todo_confirm">Claude styr nu telefonen själv, en sak i taget. Texten på skärmen skickas till Claude API medan den arbetar. Låt telefonen vara olåst. Tryck Stopp för att stoppa hela listan.\n\nReglerna gäller alltid: inga privata appar, köp eller lösenord, och du får frågan innan något raderas, skickas eller installeras.\n\nHela listan kostar högst cirka %1$s. Det som inte hinns med ligger kvar förbockat till nästa gång.</string>
+    <string name="todo_budget_hit">Kostnadstaket nåddes. Resten är fortfarande förbockat: starta igen för att fortsätta, eller höj taket i Inställningar.</string>
+    <string name="todo_running">Pågår…</string>
+    <string name="todo_done">✓ Klart</string>
+    <string name="todo_partly">Inte helt klart</string>
+    <string name="todo_failed">Misslyckades</string>
+    <string name="todo_up">Flytta upp: %1$s</string>
+    <string name="todo_remove">Ta bort: %1$s</string>
 </resources>

@@ -78,6 +78,12 @@ class UiSmokeTest {
         rule.onNodeWithText(str(R.string.err_control)).assertIsDisplayed()
         rule.onNodeWithText(str(R.string.task_ads)).performScrollTo().assertIsDisplayed()
         rule.runOnUiThread { vm.go(Screen.HOME) }
+        rule.onNodeWithText(str(R.string.todo_title)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.todo_hint)).performTextInput("Mörkt läge\nTystare")
+        rule.onNodeWithText(str(R.string.todo_add)).performClick()
+        rule.onNodeWithText("Tystare").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.todo_start, 2)).performScrollTo().assertIsDisplayed()
+        rule.runOnUiThread { vm.todo.value.forEach { vm.removeTodo(it.id) }; vm.go(Screen.HOME) }
         rule.onNodeWithText(str(R.string.setup_connection_self)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.conn_pair_start)).assertIsDisplayed()
         rule.onNodeWithText("▸ " + str(R.string.conn_manual)).performScrollTo().performClick()

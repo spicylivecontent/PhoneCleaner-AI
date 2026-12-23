@@ -29,6 +29,7 @@ fun AppRoot(vm: MainViewModel = viewModel(viewModelStoreOwner = App.instance)) {
     val title = when (screen) {
         Screen.HOME -> R.string.app_name
         Screen.CONTROL -> R.string.step_control
+        Screen.TODO -> R.string.todo_title
         Screen.CONNECTION -> R.string.conn_title
         Screen.SCAN -> R.string.step_scan
         Screen.RESEARCH -> R.string.step_research
@@ -55,6 +56,7 @@ fun AppRoot(vm: MainViewModel = viewModel(viewModelStoreOwner = App.instance)) {
             when (screen) {
                 Screen.HOME -> HomeScreen(vm)
                 Screen.CONTROL -> ControlScreen(vm)
+                Screen.TODO -> TodoScreen(vm)
                 Screen.CONNECTION -> ConnectionScreen(vm)
                 Screen.SCAN -> ScanScreen(vm)
                 Screen.RESEARCH -> ResearchScreen(vm)

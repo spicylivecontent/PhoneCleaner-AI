@@ -35,6 +35,11 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("private_apps", emptySet()).orEmpty().toSet()
         set(v) = sp.edit().putStringSet("private_apps", v).apply()
 
+    /** The user's own list of things for Claude to do. */
+    var todo: List<Todo>
+        get() = Todo.fromJson(sp.getString("todo", null))
+        set(v) = sp.edit().putString("todo", Todo.toJson(v)).apply()
+
     fun hasApiKey() = sp.contains("key_ct")
 
     fun apiKey(): String? {

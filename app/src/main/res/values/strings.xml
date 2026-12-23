@@ -322,4 +322,19 @@
     <string name="private_title">Private apps</string>
     <string name="private_info">Claude never sees or opens these. Banking, ID, password, photo and file apps are always included. Add others, for example your messages.</string>
     <string name="private_choose">Choose apps</string>
+    <string name="todo_title">My list</string>
+    <string name="todo_subtitle">Your own list for Claude · %1$d to do</string>
+    <string name="todo_intro">Write what you want Claude to do on the phone. Tick the items to do and start: Claude takes them one at a time, from the top.</string>
+    <string name="todo_hint">One item per line</string>
+    <string name="todo_add">Add to the list</string>
+    <string name="todo_empty">The list is empty. For example: “Turn off sound for all games” or “Set the screen to turn off after 30 seconds”.</string>
+    <string name="todo_start">Let Claude do the ticked items (%1$d)…</string>
+    <string name="todo_confirm">Claude will now operate the phone by itself, one item at a time. The text on the screen is sent to the Claude API while it works. Leave the phone unlocked. Press Stop to stop the whole list.\n\nThe rules always apply: no private apps, purchases or passwords, and you are asked before anything is deleted, sent or installed.\n\nThe whole list costs at most about %1$s. What does not fit stays ticked for next time.</string>
+    <string name="todo_budget_hit">The cost limit was reached. The rest is still ticked: start again to continue, or raise the limit in Settings.</string>
+    <string name="todo_running">In progress…</string>
+    <string name="todo_done">✓ Done</string>
+    <string name="todo_partly">Not quite finished</string>
+    <string name="todo_failed">Failed</string>
+    <string name="todo_up">Move up: %1$s</string>
+    <string name="todo_remove">Remove: %1$s</string>
 </resources>

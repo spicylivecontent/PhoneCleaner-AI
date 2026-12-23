@@ -59,6 +59,18 @@ object AgentRunner {
     @androidx.annotation.VisibleForTesting
     var testAnswer: (suspend (String) -> Boolean)? = null
 
+    /** Tests share this object, but each has its own main thread queue. */
+    @androidx.annotation.VisibleForTesting
+    fun resetForTest() {
+        job?.cancel()
+        recording?.cancel()
+        job = null
+        recording = null
+        testControl = null
+        snapshotFile.delete()
+        state.value = AgentState()
+    }
+
     val available get() = testControl != null || PhoneControlService.instance != null
 
     class Request(

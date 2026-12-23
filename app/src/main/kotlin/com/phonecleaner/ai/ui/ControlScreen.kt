@@ -48,7 +48,8 @@ fun ControlScreen(vm: MainViewModel) {
     // Title and task of what is waiting for a yes.
     var pendingTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingTask by rememberSaveable { mutableStateOf("") }
-    val can = controlOn && hasKey && !agent.running && !auto.running
+    val list by vm.list.collectAsStateWithLifecycle()
+    val can = controlOn && hasKey && !agent.running && !auto.running && !list.running
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text(stringResource(R.string.control_intro))
@@ -56,12 +57,7 @@ fun ControlScreen(vm: MainViewModel) {
         if (!controlOn) Text(stringResource(R.string.err_control), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
         AgentError(vm)
 
-        if (agent.running) SectionCard(agent.title) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            BodyText(agent.status)
-            BodyText(stringResource(R.string.control_cost, String.format(Locale.US, "$%.2f", agent.costUsd)))
-            Button(onClick = { vm.stopAgent() }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.control_stop)) }
-        }
+        AgentProgress(vm)
         if (agent.finished) SectionCard(
             agent.title + ": " + stringResource(
                 when {
@@ -155,5 +151,17 @@ fun ControlScreen(vm: MainViewModel) {
             },
             dismissButton = { TextButton(onClick = { pendingTitle = null }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/** What Claude is doing right now, with a stop button. */
+@Composable
+fun AgentProgress(vm: MainViewModel) {
+    val agent by vm.agent.collectAsStateWithLifecycle()
+    if (agent.running) SectionCard(agent.title) {
+        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        BodyText(agent.status)
+        BodyText(stringResource(R.string.control_cost, String.format(Locale.US, "$%.2f", agent.costUsd)))
+        Button(onClick = { vm.stopAgent() }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.control_stop)) }
     }
 }
