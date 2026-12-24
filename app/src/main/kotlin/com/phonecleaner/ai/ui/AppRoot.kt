@@ -31,6 +31,7 @@ fun AppRoot(vm: MainViewModel = viewModel(viewModelStoreOwner = App.instance)) {
         Screen.CONTROL -> R.string.step_control
         Screen.TODO -> R.string.todo_title
         Screen.SPEED -> R.string.speed_title
+        Screen.FILES -> R.string.files_title
         Screen.CONNECTION -> R.string.conn_title
         Screen.SCAN -> R.string.step_scan
         Screen.RESEARCH -> R.string.step_research
@@ -59,6 +60,7 @@ fun AppRoot(vm: MainViewModel = viewModel(viewModelStoreOwner = App.instance)) {
                 Screen.CONTROL -> ControlScreen(vm)
                 Screen.TODO -> TodoScreen(vm)
                 Screen.SPEED -> SpeedScreen(vm)
+                Screen.FILES -> FilesScreen(vm)
                 Screen.CONNECTION -> ConnectionScreen(vm)
                 Screen.SCAN -> ScanScreen(vm)
                 Screen.RESEARCH -> ResearchScreen(vm)

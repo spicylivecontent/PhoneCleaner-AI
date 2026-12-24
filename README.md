@@ -25,6 +25,10 @@ Appen har en tillgänglighetstjänst som låter Claude läsa skärmen och trycka
 
 Reglerna känner igen svenska och engelska texter.
 
+## Filer
+
+Appen hittar dubbletter, stora filer, gamla skärmbilder och nedladdningar, och kan sortera lösa filer i mappar. Allt sker lokalt; Claude ser aldrig filerna. Inget tas bort utan att användaren har valt det och svarat ja, det hamnar först i appens papperskorg och den töms aldrig automatiskt. Inget skrivs över, och sista kopian av en dubblett blir alltid kvar (`files/FileKit.kt`).
+
 ## Anslutning
 
 För att ta bort appar behövs shell-rättigheter (ingen root). Appen använder telefonens egen Trådlösa felsökning. Claude kan slå på den, och appen läser parkopplingskoden från skärmen och ansluter själv. [Shizuku](https://shizuku.rikka.app/) kan användas i stället om det redan är igång. API-nyckeln skrivs in i appen, krypteras med Android Keystore och finns aldrig i repot.

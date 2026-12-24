@@ -49,10 +49,12 @@ fun HomeScreen(vm: MainViewModel) {
         SetupCard(vm)
         AutopilotCard(vm)
         StepButton(stringResource(R.string.speed_title), stringResource(R.string.speed_subtitle)) { vm.go(com.phonecleaner.ai.Screen.SPEED) }
+        StepButton(stringResource(R.string.files_title), stringResource(R.string.files_subtitle)) { vm.go(com.phonecleaner.ai.Screen.FILES) }
         StepButton(stringResource(R.string.step_control), stringResource(R.string.control_subtitle)) { vm.go(com.phonecleaner.ai.Screen.CONTROL) }
         val todo by vm.todo.collectAsStateWithLifecycle()
         StepButton(stringResource(R.string.todo_title), stringResource(R.string.todo_subtitle, todo.count { it.selected })) { vm.go(com.phonecleaner.ai.Screen.TODO) }
         HomeSteps(vm)
+        WeeklyCard(vm)
         Text(
             "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · " +
                 stringResource(R.string.version_fmt, BuildConfig.VERSION_NAME),
@@ -133,5 +135,20 @@ fun StepButton(title: String, subtitle: String, enabled: Boolean = true, onClick
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+@Composable
+fun WeeklyCard(vm: MainViewModel) {
+    val on by vm.weekly.collectAsStateWithLifecycle()
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.setWeekly(true)
+    }
+    SectionCard(stringResource(R.string.weekly_title)) {
+        BodyText(stringResource(R.string.weekly_info))
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = {
+            // Without notifications the check could not tell anyone what it found.
+            if (it && Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else vm.setWeekly(it)
+        })
     }
 }

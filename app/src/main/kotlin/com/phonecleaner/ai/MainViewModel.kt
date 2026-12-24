@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { HOME, CONTROL, TODO, SPEED, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS }
+enum class Screen { HOME, CONTROL, TODO, SPEED, FILES, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val screen = MutableStateFlow(Screen.HOME)
@@ -392,6 +392,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun planOptimize(animations: Boolean, dns: Boolean, overlay: Boolean, background: Boolean) {
         val plan = optimizePlan(animations, dns, overlay, background)
         if (plan.isNotEmpty()) pendingPlan.value = plan
+    }
+
+    // ---- Files ----
+    val files = com.phonecleaner.ai.files.FileCenter(app, viewModelScope, dao)
+
+    // ---- Weekly check ----
+    val weekly = MutableStateFlow(WeeklyCheck.isOn(app))
+
+    fun setWeekly(on: Boolean) {
+        WeeklyCheck.schedule(getApplication(), on)
+        weekly.value = WeeklyCheck.isOn(getApplication())
     }
 
     // ---- A faster phone ----
@@ -879,7 +890,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Keep the app alive while anything is going on.
         viewModelScope.launch {
-            combine(combine(scanning, research, work) { s, r, w -> s || r.running || w.running }, auto, agent, list) { busy, a, g, l ->
+            combine(combine(scanning, research, work, files.busy) { s, r, w, f -> s || r.running || w.running || f }, auto, agent, list) { busy, a, g, l ->
                 busy || a.running || g.running || l.running
             }.collect { WorkService.update(app, it) }
         }

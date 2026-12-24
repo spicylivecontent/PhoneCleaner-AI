@@ -63,6 +63,14 @@ class UiSmokeTest {
         rule.waitForIdle()
     }
 
+    private fun waitForFiles() {
+        rule.waitUntil(20_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            vm.files.report.value != null && !vm.files.busy.value
+        }
+        rule.waitForIdle()
+    }
+
     private fun walkThrough() {
         vm = ViewModelProvider(app as App)[MainViewModel::class.java]
         // Robolectric can hand a later test the previous test's files; always start from "not scanned".
@@ -84,6 +92,23 @@ class UiSmokeTest {
         rule.onNodeWithText("Tystare").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(str(R.string.todo_start, 2)).performScrollTo().assertIsDisplayed()
         rule.runOnUiThread { vm.todo.value.forEach { vm.removeTodo(it.id) }; vm.go(Screen.HOME) }
+        rule.onNodeWithText(str(R.string.weekly_title)).performScrollTo().assertIsDisplayed()
+        // Files: permission page first, then the piles, and the question before anything is moved.
+        rule.onNodeWithText(str(R.string.files_title)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.files_access_button)).assertIsDisplayed()
+        val shared = android.os.Environment.getExternalStorageDirectory()
+        val doc = java.io.File(shared, "Download/faktura.pdf").apply { parentFile!!.mkdirs(); writeText("x".repeat(5000)); setLastModified(System.currentTimeMillis() - 90_000_000L) }
+        rule.runOnUiThread { vm.files.testAccess = true; vm.files.refresh() }
+        rule.onNodeWithText(str(R.string.files_scan)).performClick()
+        waitForFiles()
+        rule.onNodeWithText(str(R.string.pile_documents), substring = true).performScrollTo().performClick()
+        rule.onNodeWithText("faktura.pdf").assertIsDisplayed()
+        rule.runOnUiThread { vm.files.toggle(vm.files.report.value!!.files.single { it.name == "faktura.pdf" }.path) }
+        rule.onNodeWithText(str(R.string.files_trash_selected, 1, "5 kB")).performClick()
+        rule.onNodeWithText(str(R.string.files_ask_trash, 1)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.cancel)).performClick()
+        assertTrue(doc.exists())
+        rule.runOnUiThread { vm.go(Screen.HOME) }
         rule.onNodeWithText(str(R.string.speed_title)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.speed_need_scan)).performScrollTo().assertIsDisplayed()
         rule.runOnUiThread { vm.go(Screen.HOME) }
