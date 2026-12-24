@@ -48,6 +48,7 @@ fun HomeScreen(vm: MainViewModel) {
         Text(stringResource(R.string.home_intro), style = MaterialTheme.typography.bodyLarge)
         SetupCard(vm)
         AutopilotCard(vm)
+        StepButton(stringResource(R.string.speed_title), stringResource(R.string.speed_subtitle)) { vm.go(com.phonecleaner.ai.Screen.SPEED) }
         StepButton(stringResource(R.string.step_control), stringResource(R.string.control_subtitle)) { vm.go(com.phonecleaner.ai.Screen.CONTROL) }
         val todo by vm.todo.collectAsStateWithLifecycle()
         StepButton(stringResource(R.string.todo_title), stringResource(R.string.todo_subtitle, todo.count { it.selected })) { vm.go(com.phonecleaner.ai.Screen.TODO) }

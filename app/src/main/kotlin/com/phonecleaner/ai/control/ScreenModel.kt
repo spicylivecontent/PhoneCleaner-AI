@@ -75,16 +75,27 @@ data class ScreenState(
         if (!title.isNullOrBlank()) append("  Window: ").append(title)
         append("  Size: ").append(width).append('x').append(height).append('\n')
         if (elements.isEmpty()) append("(no readable elements; ask for a screenshot)")
-        for (e in elements) {
+        for (e in elements) append(line(e)).append('\n')
+    }.trimEnd()
+
+    /**
+     * The lines that differ from [old] when this is still the same page with the
+     * same numbering, else null (then the whole list is needed).
+     */
+    fun changesSince(old: ScreenState?): String? {
+        if (old == null || old.pkg != pkg || old.title != title || old.elements.size != elements.size || elements.size < 6) return null
+        val changed = elements.indices.filter { line(elements[it]) != line(old.elements[it]) }
+        return if (changed.size > elements.size / 4) null else changed.joinToString("\n") { line(elements[it]) }
+    }
+
+    private fun line(e: UiElement): String = buildString {
             append('[').append(e.id).append("] ").append(e.role)
             if (e.label.isNotEmpty()) append(" \"").append(e.label).append('"')
             e.checked?.let { append(if (it) " ON" else " OFF") }
             if (e.selected) append(" selected")
             if (!e.enabled) append(" disabled")
             append(" @").append(e.box.centerX).append(',').append(e.box.centerY)
-            append('\n')
-        }
-    }.trimEnd()
+    }
 
     /** Changes whenever something the user would notice changes. */
     fun fingerprint(): Int = elements.map { listOf(it.role, it.label, it.checked, it.box) }.hashCode() * 31 + pkg.hashCode()

@@ -84,6 +84,9 @@ class UiSmokeTest {
         rule.onNodeWithText("Tystare").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(str(R.string.todo_start, 2)).performScrollTo().assertIsDisplayed()
         rule.runOnUiThread { vm.todo.value.forEach { vm.removeTodo(it.id) }; vm.go(Screen.HOME) }
+        rule.onNodeWithText(str(R.string.speed_title)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.speed_need_scan)).performScrollTo().assertIsDisplayed()
+        rule.runOnUiThread { vm.go(Screen.HOME) }
         rule.onNodeWithText(str(R.string.setup_connection_self)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.conn_pair_start)).assertIsDisplayed()
         rule.onNodeWithText("▸ " + str(R.string.conn_manual)).performScrollTo().performClick()
@@ -110,6 +113,12 @@ class UiSmokeTest {
         waitFor("scan") { vm.scan.value != null && !vm.scanning.value }
         rule.onNodeWithText(str(R.string.scan_suspicious, 1)).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(str(R.string.scan_admins, 1)).performScrollTo().assertIsDisplayed()
+        assertTrue(phone.mutating.isEmpty())
+
+        rule.runOnUiThread { vm.go(Screen.SPEED) }
+        rule.onNodeWithText(str(R.string.speed_start)).performScrollTo().performClick()
+        rule.onNodeWithText("pm trim-caches 999G").assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.cancel)).performClick()
         assertTrue(phone.mutating.isEmpty())
 
         // Settings: saving a key must never crash, even where the Keystore is unavailable (as in this test).

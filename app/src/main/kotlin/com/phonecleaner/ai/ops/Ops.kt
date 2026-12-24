@@ -30,6 +30,9 @@ data class Planned(
             Ops.UNINSTALL -> "pm uninstall -k --user 0 $target"
             Ops.SETTING -> "settings put $target ${Ops.q(newValue)}"
             Ops.APPOP -> "appops set --user 0 $target $detail $newValue"
+            Ops.BUCKET -> "am set-standby-bucket --user 0 $target $newValue"
+            Ops.CACHE -> "pm trim-caches 999G"
+            Ops.COMPILE -> "cmd package compile -m speed-profile -f $target"
             else -> ""
         }
 }
@@ -80,13 +83,26 @@ class Ops(
         return Regex("\\b$op:\\s*([a-z_]+)").find(own)?.groupValues?.get(1) ?: "default"
     }
 
-    private suspend fun current(p: Planned): String? =
-        if (p.kind == SETTING) readSetting(p.target) else readAppOp(p.target, p.detail)
+    /** How freely Android lets an app work in the background; null when unknown or not adjustable. */
+    suspend fun readBucket(pkg: String): String? {
+        val r = sh("am get-standby-bucket --user 0 $pkg")
+        return if (r.ok) BUCKETS[r.output.trim().toIntOrNull()] else null
+    }
+
+    private suspend fun current(p: Planned): String? = when (p.kind) {
+        SETTING -> readSetting(p.target)
+        BUCKET -> readBucket(p.target)
+        else -> readAppOp(p.target, p.detail)
+    }
 
     private fun valid(p: Planned): Boolean = when (p.kind) {
         SETTING -> Regex("^(global|secure|system) [A-Za-z0-9_.]+$").matches(p.target)
         APPOP -> !forbidden(p.target) && Regex("^[A-Z_]+$").matches(p.detail) && p.newValue in APPOP_MODES
         UNINSTALL -> !forbidden(p.target)
+        BUCKET -> !forbidden(p.target) && p.newValue == "restricted"
+        CACHE -> true
+        // Harmless for any app, system ones included: it only prepares code that is already there.
+        COMPILE -> Parsers.isValidPackage(p.target)
         else -> false
     }
 
@@ -105,6 +121,8 @@ class Ops(
             when (p.kind) {
                 UNINSTALL -> packages.put(JSONObject().put("package", p.target).put("label", p.label))
                 SETTING -> settings.put(p.target, readSetting(p.target) ?: throw IllegalStateException("cannot read ${p.target}"))
+                // Read again, and recorded, right before the change; an app without a known level is skipped there.
+                BUCKET -> readBucket(p.target)?.let { appops.put(JSONObject().put("package", p.target).put("op", "standby-bucket").put("mode", it)) }
                 APPOP -> appops.put(
                     JSONObject().put("package", p.target).put("op", p.detail)
                         .put("mode", readAppOp(p.target, p.detail) ?: throw IllegalStateException("cannot read ${p.detail} for ${p.target}"))
@@ -171,8 +189,10 @@ class Ops(
      * already changed keeps its single record with the true original value.
      */
     suspend fun apply(p: Planned): Boolean {
-        if (p.kind != SETTING && p.kind != APPOP) return false
-        if (!valid(p)) return false
+        if (!valid(p) || p.kind == UNINSTALL) return false
+        // These two change no setting and remove nothing of the user's, so there is nothing to put back.
+        if (p.kind == CACHE) return sh(p.command).ok
+        if (p.kind == COMPILE) return sh(p.command).let { it.ok && !it.output.contains("Failure") && !it.output.contains("Error") }
         val before = current(p) ?: return false
         if (before == p.newValue) return true
         val existing = dao.activeChangeFor(p.kind, p.target, p.detail)
@@ -219,6 +239,8 @@ class Ops(
             }
             APPOP -> Parsers.isValidPackage(c.target) && c.originalValue in APPOP_MODES &&
                 sh(revertCommand(c)).ok && readAppOp(c.target, c.detail) == c.originalValue
+            // Android moves apps between levels by itself, so the value is not compared afterwards.
+            BUCKET -> Parsers.isValidPackage(c.target) && c.originalValue in BUCKETS.values && sh(revertCommand(c)).ok
             else -> false
         }
         if (ok) dao.markReverted(c.id)
@@ -260,6 +282,10 @@ class Ops(
         const val DISABLE = "DISABLE"
         const val SETTING = "SETTING"
         const val APPOP = "APPOP"
+        const val BUCKET = "BUCKET"
+        const val CACHE = "CACHE"
+        const val COMPILE = "COMPILE"
+        val BUCKETS = mapOf(10 to "active", 20 to "working_set", 30 to "frequent", 40 to "rare", 45 to "restricted")
         const val APK_BACKUP_DIR = "/data/local/tmp/phonecleaner-backup"
 
         val APPOP_MODES = setOf("allow", "deny", "ignore", "default", "foreground")
@@ -270,6 +296,7 @@ class Ops(
             DISABLE -> "pm enable --user 0 ${c.target}"
             SETTING -> if (c.originalValue == "null") "settings delete ${c.target}" else "settings put ${c.target} ${q(c.originalValue)}"
             APPOP -> "appops set --user 0 ${c.target} ${c.detail} ${c.originalValue}"
+            BUCKET -> "am set-standby-bucket --user 0 ${c.target} ${c.originalValue}"
             else -> ""
         }
 

@@ -3,6 +3,7 @@ package com.phonecleaner.ai
 import com.phonecleaner.ai.data.AnalysisEntity
 import com.phonecleaner.ai.data.AppDao
 import com.phonecleaner.ai.data.ChangeEntity
+import com.phonecleaner.ai.ops.Ops
 import com.phonecleaner.ai.data.LogEntity
 import com.phonecleaner.ai.scan.AppInfo
 import com.phonecleaner.ai.scan.LockReason
@@ -34,6 +35,8 @@ class FakePhone : Shell {
     val dumps = HashMap<String, String>()
     val props = HashMap<String, String>()
     val roles = HashMap<String, String>()
+    val buckets = HashMap<String, Int>()
+    val startTimes = ArrayDeque<Int>()
     /** When set, reads of this setting or app-op fail (simulates a flaky shell). */
     var failReadsOf: String? = null
     var uidModes = HashMap<String, String>()
@@ -68,6 +71,18 @@ class FakePhone : Shell {
             c == "pm list packages -s -u --user 0" -> ok(pkgs.values.filter { it.system }.joinToString("\n") { "package:${it.name}" })
             c == "pm list packages -d --user 0" -> ok(pkgs.values.filter { it.installed && !it.enabled }.joinToString("\n") { "package:${it.name}" })
             c == "appops query-op --user 0 SYSTEM_ALERT_WINDOW allow" -> ok(overlayAllowed.joinToString("\n"))
+            c.startsWith("am get-standby-bucket --user 0 ") -> ok((buckets[c.substringAfterLast(' ')] ?: 10).toString())
+            c.startsWith("am set-standby-bucket --user 0 ") -> {
+                val (pkg, name) = c.removePrefix("am set-standby-bucket --user 0 ").split(" ")
+                val level = Ops.BUCKETS.entries.firstOrNull { it.value == name }?.key ?: return fail("Error: Unknown bucket: $name")
+                buckets[pkg] = level
+                ok()
+            }
+            c == "pm trim-caches 999G" -> ok()
+            c.startsWith("cmd package compile -m speed-profile -f ") -> ok("Success")
+            c == "ps -A -o RSS,ARGS" -> ok("  RSS ARGS\n 1000 com.miui.msa.global\n 500 com.miui.msa.global:push\n 9 [kworker]")
+            c.startsWith("am start -S -W ") -> ok("Status: ok\nTotalTime: ${startTimes.removeFirstOrNull() ?: 400}\nComplete")
+            c.startsWith("am start -n ") -> ok()
             c.startsWith("cmd role get-role-holders --user 0 ") -> ok(roles[c.substringAfterLast('.')] ?: "")
             c.startsWith("dumpsys ") -> ok(dumps[c.removePrefix("dumpsys ")] ?: "")
             c.startsWith("getprop ") -> ok(props[c.removePrefix("getprop ")] ?: "")
@@ -149,7 +164,7 @@ class FakePhone : Shell {
 
     companion object {
         /** Commands that cannot change anything on the phone. */
-        val READ_ONLY = Regex("^(id$|pm list packages |appops query-op |appops get |dumpsys |settings get |settings list |getprop |cmd role get-role-holders )")
+        val READ_ONLY = Regex("^(id$|pm list packages |appops query-op |appops get |dumpsys |settings get |settings list |getprop |cmd role get-role-holders |am get-standby-bucket |ps -A |am start )")
     }
 }
 

@@ -35,6 +35,16 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("private_apps", emptySet()).orEmpty().toSet()
         set(v) = sp.edit().putStringSet("private_apps", v).apply()
 
+    /** Model for operating the screen. Follows the main model until chosen. */
+    var controlModel: String
+        get() = sp.getString("control_model", null) ?: model
+        set(v) = sp.edit().putString("control_model", v).apply()
+
+    /** Where things are on this phone, as found by Claude in earlier tasks. */
+    var learned: List<String>
+        get() = sp.getString("learned", "").orEmpty().lines().filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("learned", v.joinToString("\n")).apply()
+
     /** The user's own list of things for Claude to do. */
     var todo: List<Todo>
         get() = Todo.fromJson(sp.getString("todo", null))

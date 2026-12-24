@@ -17,6 +17,11 @@ import com.phonecleaner.ai.data.AppDb
 import com.phonecleaner.ai.data.Prefs
 import com.phonecleaner.ai.data.ChangeEntity
 import com.phonecleaner.ai.data.Todo
+import com.phonecleaner.ai.control.Learned
+import com.phonecleaner.ai.speed.Speed
+import com.phonecleaner.ai.speed.SpeedInfo
+import com.phonecleaner.ai.speed.SpeedMeter
+import com.phonecleaner.ai.speed.Timing
 import com.phonecleaner.ai.control.AgentRunner
 import com.phonecleaner.ai.control.AgentTasks
 import com.phonecleaner.ai.control.PhoneControlService
@@ -38,7 +43,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { HOME, CONTROL, TODO, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS }
+enum class Screen { HOME, CONTROL, TODO, SPEED, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val screen = MutableStateFlow(Screen.HOME)
@@ -162,6 +167,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.model = m.id
         model.value = m
     }
+
+    /** The model that operates the screen; the main model judges apps. */
+    val controlModel = MutableStateFlow(ClaudeModel.of(prefs.controlModel))
+
+    fun setControlModel(m: ClaudeModel) {
+        prefs.controlModel = m.id
+        controlModel.value = m
+    }
+
+    /** What Claude has found out about where things are on this phone. */
+    val learned = MutableStateFlow(prefs.learned)
+
+    private fun setLearned(next: List<String>) {
+        prefs.learned = next
+        learned.value = next
+    }
+
+    fun forgetLearned() = setLearned(emptyList())
 
     fun setDnsHost(host: String) {
         val h = host.trim()
@@ -326,6 +349,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val disabledInstead: List<String> = emptyList(),
         val failed: List<String> = emptyList(),
         val backupPath: String? = null,
+        /** Start times of a few apps, when the user asked for them. */
+        val timings: List<Timing> = emptyList(),
+        val measuring: Boolean = false,
+        val freedBytes: Long? = null,
         val error: String? = null,
     )
 
@@ -367,6 +394,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (plan.isNotEmpty()) pendingPlan.value = plan
     }
 
+    // ---- A faster phone ----
+    val speed = MutableStateFlow<SpeedInfo?>(null)
+    private val meter = SpeedMeter(app)
+
+    /** Reads what may be making the phone slow. Local, free, changes nothing. */
+    fun loadSpeed() {
+        viewModelScope.launch { speed.value = meter.info(scan.value?.apps.orEmpty()) }
+    }
+
+    private fun installedAt(pkg: String): Long? =
+        runCatching { getApplication<Application>().packageManager.getPackageInfo(pkg, 0).firstInstallTime.takeIf { it > 0 } }.getOrNull()
+
+    /** The steps that would be taken now. */
+    fun speedPlan(skip: Set<String> = emptySet()): List<Planned> =
+        Speed.plan(scan.value?.apps.orEmpty(), System.currentTimeMillis(), ::installedAt, skip)
+
+    private var timeStarts = false
+
+    fun planSpeed(measure: Boolean) {
+        timeStarts = measure
+        pendingPlan.value = speedPlan()
+    }
+
     // ---- Claude operates the phone ----
     val agent = AgentRunner.state
     val controlOn = PhoneControlService.connected
@@ -395,11 +445,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return null
         }
         if (setup) AdbManager.autoPair = true
-        val m = model.value
+        val m = controlModel.value
         val job = AgentRunner.start(
             AgentRunner.Request(
                 title, task, setup, ClaudeClient(key, m, apiBaseUrl), m, maxUsd, swedish, deviceInfo(), dao, ops,
-                prefs.privateApps,
+                prefs.privateApps, learned.value,
+                onLearned = { text -> setLearned(Learned.merge(learned.value, text)) },
             )
         )
         // Pairing may still be finishing when Claude is done, so keep reading the box a little longer.
@@ -625,7 +676,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 overrides.value = emptyMap()
                 val remove = rows.value.filter { it.defaultChecked }.map { it.app.pkg }.toSet()
                 val plan = cleanPlan(remove) +
-                    if (optimize) optimizePlan(animations = true, dns = true, overlay = true, background = true, skip = remove) else emptyList()
+                    if (optimize) optimizePlan(animations = true, dns = true, overlay = true, background = true, skip = remove) + speedPlan(skip = remove) else emptyList()
                 var error: String? = null
                 if (plan.isNotEmpty()) {
                     auto.value = AutoState(AutoStage.CLEAN, planned = plan.size)
@@ -662,6 +713,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelPlan() {
+        timeStarts = false
         pendingPlan.value = null
     }
 
@@ -695,6 +747,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             work.value = WorkState(visible = true, error = it)
             return
         }
+        val measure = timeStarts
+        timeStarts = false
         work.value = WorkState(visible = true, running = true, total = plan.size)
         viewModelScope.launch {
             try {
@@ -703,6 +757,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val apps = scan.value?.apps.orEmpty().associateBy { it.pkg }
                 // The scan may be days old: re-check what is a launcher, keyboard or default app right now.
                 val protectedNow = if (plan.any { it.kind == Ops.UNINSTALL }) Scanner(getApplication()).protectedNow().keys else emptySet()
+                val cleansCache = plan.any { it.kind == Ops.CACHE }
+                val spaceBefore = if (cleansCache) meter.info(emptyList()).freeStorage else 0L
+                val probes = if (measure) Speed.probes(scan.value?.apps.orEmpty(), System.currentTimeMillis()) else emptyList()
+                if (probes.isNotEmpty()) {
+                    work.value = work.value.copy(measuring = true)
+                    val t = meter.time(probes)
+                    work.value = work.value.copy(measuring = false, timings = t.map { Timing(it.key, it.value) })
+                }
                 for (p in plan) {
                     var disabled = false
                     val ok = if (p.kind == Ops.UNINSTALL) {
@@ -721,7 +783,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (applied && p.kind == Ops.SETTING) updateScan { it.copy(settings = it.settings + (p.target to p.newValue)) }
                         applied
                     }
-                    val name = if (p.kind == Ops.APPOP) "${p.label} (${p.detail})" else p.label
+                    val name = when (p.kind) {
+                        Ops.APPOP -> "${p.label} (${p.detail})"
+                        Ops.CACHE -> getApplication<Application>().getString(R.string.speed_cache)
+                        else -> p.label
+                    }
                     work.value = work.value.let {
                         it.copy(
                             done = it.done + 1,
@@ -731,8 +797,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 }
+                if (probes.isNotEmpty()) {
+                    work.value = work.value.copy(measuring = true)
+                    val t = meter.time(probes)
+                    work.value = work.value.copy(measuring = false, timings = work.value.timings.map { it.copy(after = t[it.label]) })
+                }
+                if (cleansCache) {
+                    speed.value = meter.info(scan.value?.apps.orEmpty()).also {
+                        work.value = work.value.copy(freedBytes = (it.freeStorage - spaceBefore).coerceAtLeast(0))
+                    }
+                }
             } catch (t: Throwable) {
-                work.value = work.value.copy(error = t.message ?: t.javaClass.simpleName)
+                work.value = work.value.copy(error = t.message ?: t.javaClass.simpleName, measuring = false)
             } finally {
                 work.value = work.value.copy(running = false)
             }

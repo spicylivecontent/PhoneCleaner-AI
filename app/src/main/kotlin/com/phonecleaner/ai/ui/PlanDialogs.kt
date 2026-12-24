@@ -24,6 +24,14 @@ import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
 import com.phonecleaner.ai.ops.Ops
 
+@Composable
+private fun planLabel(p: com.phonecleaner.ai.ops.Planned): String = when (p.kind) {
+    Ops.CACHE -> stringResource(R.string.speed_cache)
+    Ops.COMPILE -> stringResource(R.string.speed_compile, p.label)
+    Ops.BUCKET -> stringResource(R.string.speed_bucket, p.label)
+    else -> p.label
+}
+
 /** Confirmation and progress dialogs shared by cleaning, optimisation and restore. */
 @Composable
 fun PlanDialogs(vm: MainViewModel) {
@@ -42,7 +50,7 @@ fun PlanDialogs(vm: MainViewModel) {
                     if (p.size > removals) Text(stringResource(R.string.confirm_changes_fmt, p.size - removals), Modifier.padding(top = 8.dp))
                     Text(stringResource(R.string.confirm_commands), Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
                     p.forEach {
-                        Text(it.label, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text(planLabel(it), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
                         Text(it.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         if (it.kind == Ops.UNINSTALL) Text(
                             stringResource(
@@ -96,6 +104,13 @@ fun PlanDialogs(vm: MainViewModel) {
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(stringResource(R.string.work_progress_fmt, work.done, work.total, work.succeeded), Modifier.padding(top = 8.dp))
+                        if (work.measuring) Text(stringResource(R.string.speed_measuring), Modifier.padding(top = 8.dp))
+                        work.freedBytes?.let { Text(stringResource(R.string.speed_freed, formatBytes(it)), Modifier.padding(top = 8.dp)) }
+                        if (!work.running && work.timings.isNotEmpty()) {
+                            Text(stringResource(R.string.speed_timings), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                            work.timings.forEach { t -> Text("${t.label}: ${t.before} → ${t.after ?: "?"} ms", style = MaterialTheme.typography.bodyMedium) }
+                            Text(stringResource(R.string.speed_timings_note), style = MaterialTheme.typography.bodySmall)
+                        }
                         work.backupPath?.let {
                             Text(stringResource(R.string.work_backup_fmt, it), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                         }

@@ -78,6 +78,7 @@ object AgentRunner {
         val client: ClaudeClient, val model: ClaudeModel, val budgetUsd: Double,
         val swedish: Boolean, val device: String, val dao: AppDao, val ops: Ops,
         val privateApps: Set<String> = emptySet(),
+        val hints: List<String> = emptyList(), val onLearned: (String) -> Unit = {},
     )
 
     /** Shows the bar with the stop button (and keeps the screen on) in all apps. */
@@ -147,13 +148,14 @@ object AgentRunner {
                 } else null
                 val agent = PhoneAgent(
                     r.client, r.model, control, ui, r.swedish, r.device, r.budgetUsd, direct,
-                    finishedEarly = { r.setup && ShellHub.isReady() },
+                    finishedEarly = { r.setup && ShellHub.isReady() }, hints = r.hints,
                 )
                 val result = agent.run(r.task, r.setup)
                 state.value = state.value.copy(
                     success = result.success, summary = result.summary,
                     remaining = if (result.remaining == PhoneAgent.BUDGET) app.getString(R.string.control_budget_hit) else result.remaining,
                 )
+                if (result.learned.isNotBlank()) r.onLearned(result.learned)
                 if (result.summary.isNotBlank()) ui.log(result.summary, result.success)
             } catch (e: CancellationException) {
                 state.value = state.value.copy(stopped = true)

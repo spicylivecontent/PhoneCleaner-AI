@@ -30,6 +30,7 @@ fun changeTitle(c: ChangeEntity): String = when (c.kind) {
     Ops.UNINSTALL -> stringResource(R.string.change_uninstalled, c.label)
     Ops.DISABLE -> stringResource(R.string.change_disabled, c.label)
     Ops.SETTING -> stringResource(R.string.change_setting, c.label, c.originalValue, c.newValue)
+    Ops.BUCKET -> stringResource(R.string.change_bucket, c.label)
     else -> stringResource(R.string.change_appop, c.label, c.detail, c.originalValue, c.newValue)
 }
 

@@ -496,4 +496,32 @@ class AppFlowTest {
         assertEquals(listOf("PARTLY", "NEW"), vm.todo.value.map { it.status.name })
         assertTrue(vm.todo.value.all { it.selected })
     }
+
+    @Test fun fasterPhoneMeasuresChangesAndUndoes() {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+        fun used(days: Int) = f.format(java.util.Date(System.currentTimeMillis() - days * 86_400_000L))
+        phone.dumps["usagestats"] = listOf("com.some.game" to 60, "com.miui.msa.global" to 1, "com.miui.videoplayer" to 2, "com.vendor.browser" to 90)
+            .joinToString("\n") { "  package=${it.first} totalTimeUsed=\"1\" lastTimeUsed=\"${used(it.second)}\"" }
+        scan()
+        vm.loadSpeed()
+        await("info") { vm.speed.value != null }
+        assertEquals("processes of one app are added up", 1500L * 1024, vm.speed.value!!.memory.single().second)
+        phone.commands.clear()
+        vm.planSpeed(measure = false)
+        val plan = vm.pendingPlan.value!!
+        assertEquals(listOf("pm trim-caches 999G", "am set-standby-bucket --user 0 com.some.game restricted"), plan.map { it.command })
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(phone.mutating.isEmpty())
+        vm.confirmPlan()
+        finishWork()
+        assertTrue(vm.work.value.toString(), vm.work.value.failed.isEmpty() && vm.work.value.freedBytes != null)
+        assertEquals(45, phone.buckets["com.some.game"])
+        assertTrue("only what was planned was touched", phone.mutating.all { it in plan.map { p -> p.command } })
+        await("change") { vm.changes.value.size == 1 }
+        vm.dismissWork()
+        vm.planRevert(vm.changes.value)
+        vm.confirmRevert()
+        finishWork()
+        assertEquals("back to the level it had", 10, phone.buckets["com.some.game"])
+    }
 }

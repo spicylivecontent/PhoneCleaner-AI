@@ -37,6 +37,8 @@ fun SettingsScreen(vm: MainViewModel) {
     val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
     val dns by vm.dnsHost.collectAsStateWithLifecycle()
+    val controlModel by vm.controlModel.collectAsStateWithLifecycle()
+    val learned by vm.learned.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
     val keyTest by vm.keyTest.collectAsStateWithLifecycle()
     var keyInput by remember { mutableStateOf("") }
@@ -71,22 +73,13 @@ fun SettingsScreen(vm: MainViewModel) {
                 )
             }
         }
-        SectionCard(stringResource(R.string.settings_model)) {
-            BodyText(stringResource(R.string.settings_model_info))
-            ClaudeModel.entries.forEach { m ->
-                Row(
-                    Modifier.fillMaxWidth().selectable(selected = m == model, onClick = { vm.setModel(m) }),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = m == model, onClick = { vm.setModel(m) })
-                    Column {
-                        Text(m.title)
-                        Text(
-                            String.format(Locale.US, "$%.2f / $%.2f per 1M tokens", m.inPrice, m.outPrice),
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
+        ModelCard(stringResource(R.string.settings_model), stringResource(R.string.settings_model_info), model) { vm.setModel(it) }
+        ModelCard(stringResource(R.string.settings_control_model), stringResource(R.string.settings_control_model_info), controlModel) { vm.setControlModel(it) }
+        SectionCard(stringResource(R.string.settings_learned)) {
+            BodyText(stringResource(R.string.settings_learned_info))
+            learned.forEach { Text("• $it", Modifier.padding(top = 4.dp), style = androidx.compose.material3.MaterialTheme.typography.bodySmall) }
+            OutlinedButton(onClick = { vm.forgetLearned() }, enabled = learned.isNotEmpty(), modifier = Modifier.padding(top = 8.dp)) {
+                Text(stringResource(R.string.settings_learned_clear))
             }
         }
         SectionCard(stringResource(R.string.settings_dns)) {
@@ -127,6 +120,28 @@ fun SettingsScreen(vm: MainViewModel) {
                     )
                 }
             }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.settings_language_button)) }
+        }
+    }
+}
+
+@Composable
+private fun ModelCard(title: String, info: String, chosen: ClaudeModel, onChoose: (ClaudeModel) -> Unit) {
+    SectionCard(title) {
+        BodyText(info)
+        ClaudeModel.entries.forEach { m ->
+            Row(
+                Modifier.fillMaxWidth().selectable(selected = m == chosen, onClick = { onChoose(m) }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = m == chosen, onClick = { onChoose(m) })
+                Column {
+                    Text(m.title)
+                    Text(
+                        String.format(Locale.US, "$%.2f / $%.2f per 1M tokens", m.inPrice, m.outPrice),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
         }
     }
 }
