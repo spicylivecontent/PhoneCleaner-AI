@@ -38,6 +38,8 @@ data class AgentState(
     val undoable: Int? = null,
     val error: String? = null,
     val stopped: Boolean = false,
+    /** Words on a screen that tried to give Claude orders. */
+    val warning: String? = null,
 )
 
 /** Owns the one phone-control task that can run at a time, independent of any screen of this app. */
@@ -125,8 +127,12 @@ object AgentRunner {
                 return o.confirm(app.getString(R.string.control_confirm_title), action + "\n\n" + app.getString(reasonText(reason)))
             }
 
-            override suspend fun ask(question: String): String? =
-                if (testControl != null) "ok" else service?.overlay?.ask(question)
+            override suspend fun ask(question: String, reply: Boolean): String? =
+                if (testControl != null) "ok" else service?.overlay?.ask(question, reply)
+
+            override fun warned(text: String) {
+                state.value = state.value.copy(warning = text)
+            }
 
             override fun locked(on: Boolean) = WorkService.alertLocked(app, on)
         }
@@ -233,5 +239,7 @@ object AgentRunner {
         Guard.Reason.PERMISSION -> R.string.reason_permission
         Guard.Reason.DEBUGGING -> R.string.reason_debugging
         Guard.Reason.UNKNOWN_TARGET -> R.string.reason_unknown
+        Guard.Reason.ADDRESS -> R.string.reason_address
+        Guard.Reason.INJECTION -> R.string.reason_injection
     }
 }

@@ -24,6 +24,8 @@ data class FileReport(
     val screenshots: List<FileItem>,
     val oldDownloads: List<FileItem>,
     val apks: List<FileItem>,
+    /** Pictures of the same subject, best guess first. Filled in only when the user asks. */
+    val similar: List<List<FileItem>> = emptyList(),
 ) {
     fun of(kind: FileKind) = files.filter { it.kind == kind }
     /** Space that extra copies take up. */
@@ -40,6 +42,7 @@ data class TrashEntry(val id: String, val original: String, val size: Long, val 
 data class FolderNames(
     val receipts: String, val contracts: String, val pdf: String, val text: String, val sheets: String, val slides: String,
     val books: String, val apps: String, val archives: String, val downloads: String,
+    val health: String = "Health", val work: String = "Work and school", val travel: String = "Travel", val manuals: String = "Manuals", val identity: String = "Identity",
 )
 
 /**
@@ -139,7 +142,7 @@ class FileKit(sharedStorage: File, private val stateDir: File, private val clock
      * user has made are left alone. With [camera], the camera's pictures and
      * videos also go into one folder per month.
      */
-    fun planSort(report: FileReport, names: FolderNames, camera: Boolean): List<Move> {
+    fun planSort(report: FileReport, names: FolderNames, camera: Boolean, opinions: Map<String, Opinion> = emptyMap()): List<Move> {
         val now = clock()
         val taken = HashSet<String>()
         val moves = ArrayList<Move>()
@@ -149,7 +152,7 @@ class FileKit(sharedStorage: File, private val stateDir: File, private val clock
             // Still being downloaded or written.
             if (ext in setOf("crdownload", "part", "tmp", "download", "opdownload") || f.modified > now - 3_600_000L) continue
             val target = when (dir) {
-                root.path, "${root.path}/Download", "${root.path}/Documents" -> folderFor(f, names)
+                root.path, "${root.path}/Download", "${root.path}/Documents" -> byTopic(f, opinions[f.path], names) ?: folderFor(f, names)
                 "${root.path}/DCIM/Camera" -> if (camera && (f.kind == FileKind.IMAGE || f.kind == FileKind.VIDEO)) "DCIM/Camera/" + month(f.modified) else null
                 else -> null
             } ?: continue
@@ -161,6 +164,21 @@ class FileKit(sharedStorage: File, private val stateDir: File, private val clock
     }
 
     private fun month(t: Long) = SimpleDateFormat("yyyy-MM", Locale.US).format(Date(t))
+
+    /** Claude's opinion only chooses among the app's own folders, and only for documents. */
+    private fun byTopic(f: FileItem, o: Opinion?, n: FolderNames): String? {
+        if (o == null || f.kind != FileKind.DOCUMENT) return null
+        return "Documents/" + when (o.topic) {
+            Topic.RECEIPT -> n.receipts
+            Topic.CONTRACT -> n.contracts
+            Topic.HEALTH -> n.health
+            Topic.WORK_SCHOOL -> n.work
+            Topic.TRAVEL -> n.travel
+            Topic.MANUAL -> n.manuals
+            Topic.IDENTITY -> n.identity
+            else -> return null
+        }
+    }
 
     private fun folderFor(f: FileItem, n: FolderNames): String? {
         val ext = f.name.substringAfterLast('.', "").lowercase()

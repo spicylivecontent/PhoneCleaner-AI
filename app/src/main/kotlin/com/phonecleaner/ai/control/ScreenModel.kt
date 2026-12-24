@@ -90,7 +90,7 @@ data class ScreenState(
 
     private fun line(e: UiElement): String = buildString {
             append('[').append(e.id).append("] ").append(e.role)
-            if (e.label.isNotEmpty()) append(" \"").append(e.label).append('"')
+            if (e.label.isNotEmpty()) append(" \"").append(e.label.replace('"', '\'')).append('"')
             e.checked?.let { append(if (it) " ON" else " OFF") }
             if (e.selected) append(" selected")
             if (!e.enabled) append(" disabled")

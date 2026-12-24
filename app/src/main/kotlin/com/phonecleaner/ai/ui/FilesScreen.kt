@@ -53,7 +53,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
+import com.phonecleaner.ai.files.Advice
 import com.phonecleaner.ai.files.FileAsk
+import com.phonecleaner.ai.files.Opinion
 import com.phonecleaner.ai.files.FileItem
 import com.phonecleaner.ai.files.FileKind
 import com.phonecleaner.ai.files.FileReport
@@ -62,11 +64,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class Pile(val title: Int) {
-    DUPLICATES(R.string.pile_duplicates), LARGE(R.string.pile_large), SCREENSHOTS(R.string.pile_screenshots), DOWNLOADS(R.string.pile_downloads), APKS(R.string.pile_apks),
+    DUPLICATES(R.string.pile_duplicates), SIMILAR(R.string.pile_similar), LARGE(R.string.pile_large), SCREENSHOTS(R.string.pile_screenshots), DOWNLOADS(R.string.pile_downloads), APKS(R.string.pile_apks),
     IMAGES(R.string.pile_images), VIDEOS(R.string.pile_videos), DOCUMENTS(R.string.pile_documents);
 
     fun of(r: FileReport): List<FileItem> = when (this) {
         DUPLICATES -> r.duplicates.flatten()
+        SIMILAR -> r.similar.flatten()
         LARGE -> r.large
         SCREENSHOTS -> r.screenshots
         DOWNLOADS -> r.oldDownloads
@@ -88,6 +91,7 @@ fun FilesScreen(vm: MainViewModel) {
     val selected by f.selected.collectAsStateWithLifecycle()
     val trash by f.trash.collectAsStateWithLifecycle()
     val sorted by f.sorted.collectAsStateWithLifecycle()
+    val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
     val message by f.message.collectAsStateWithLifecycle()
     var pileName by rememberSaveable { mutableStateOf<String?>(null) }
     var camera by rememberSaveable { mutableStateOf(false) }
@@ -137,6 +141,16 @@ fun FilesScreen(vm: MainViewModel) {
                     }
                 }
             }
+            OutlinedButton(onClick = { f.findSimilar() }, enabled = !busy && r.of(FileKind.IMAGE).size > 1, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.files_find_similar))
+            }
+            SectionCard(stringResource(R.string.files_claude)) {
+                BodyText(stringResource(R.string.files_claude_info))
+                val docs = r.of(FileKind.DOCUMENT).filter { it.path.substringBeforeLast('/').substringAfterLast('/') in setOf("Download", "Documents", "0") }
+                OutlinedButton(onClick = { f.askAdvise(docs) }, enabled = !busy && hasKey && docs.isNotEmpty(), modifier = Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(R.string.files_claude_docs, docs.size))
+                }
+            }
             SectionCard(stringResource(R.string.files_sort)) {
                 BodyText(stringResource(R.string.files_sort_info))
                 Row(
@@ -173,18 +187,36 @@ private fun PileList(vm: MainViewModel, pile: Pile, r: FileReport, selected: Set
     val f = vm.files
     val list = pile.of(r)
     // In the duplicates list: the copy the app suggests keeping.
-    val keep = if (pile == Pile.DUPLICATES) r.duplicates.map { it.first().path }.toSet() else emptySet()
+    val keep = when (pile) {
+        Pile.DUPLICATES -> r.duplicates.map { it.first().path }.toSet()
+        Pile.SIMILAR -> r.similar.map { it.first().path }.toSet()
+        else -> emptySet()
+    }
+    val opinions by f.opinions.collectAsStateWithLifecycle()
+    val busy by f.busy.collectAsStateWithLifecycle()
+    val found by f.found.collectAsStateWithLifecycle()
+    val message by f.message.collectAsStateWithLifecycle()
+    val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
     val chosen = r.files.filter { it.path in selected }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = back) { Text("← " + stringResource(R.string.back)) }
             Text(stringResource(pile.title), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            if (pile == Pile.DUPLICATES) TextButton(onClick = { f.selectCopies() }) { Text(stringResource(R.string.files_select_copies)) }
+            if (pile == Pile.DUPLICATES || pile == Pile.SIMILAR) TextButton(onClick = { f.selectCopies(similar = pile == Pile.SIMILAR) }) { Text(stringResource(R.string.files_select_copies)) }
             if (selected.isNotEmpty()) TextButton(onClick = { f.selectNone() }) { Text(stringResource(R.string.files_select_none)) }
         }
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { f.askAdvise(list) }, enabled = !busy && hasKey) { Text(stringResource(R.string.files_ask_claude)) }
+            if (list.any { opinions[it.path]?.advice == Advice.PROBABLY_TRASH }) TextButton(onClick = { f.selectAdvised(list) }) { Text(stringResource(R.string.files_select_advised)) }
+        }
+        if (busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(stringResource(R.string.files_working, found), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        message?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         LazyColumn(Modifier.weight(1f)) {
             items(list, key = { it.path }) { item ->
-                FileRow(item, item.path in selected, keep = item.path in keep) { f.toggle(item.path) }
+                FileRow(item, item.path in selected, keep = item.path in keep, opinion = opinions[item.path]) { f.toggle(item.path) }
                 HorizontalDivider()
             }
         }
@@ -195,7 +227,7 @@ private fun PileList(vm: MainViewModel, pile: Pile, r: FileReport, selected: Set
 }
 
 @Composable
-private fun FileRow(item: FileItem, checked: Boolean, keep: Boolean, onToggle: () -> Unit) {
+private fun FileRow(item: FileItem, checked: Boolean, keep: Boolean, opinion: Opinion?, onToggle: () -> Unit) {
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
@@ -206,6 +238,16 @@ private fun FileRow(item: FileItem, checked: Boolean, keep: Boolean, onToggle: (
                 Text(
                     "${formatBytes(item.size)} · ${formatTime(item.modified).take(10)} · ${item.path.substringBeforeLast('/').substringAfter("/0/")}",
                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (opinion != null) Text(
+                    "Claude: " + stringResource(
+                        when (opinion.advice) {
+                            Advice.KEEP -> R.string.advice_keep
+                            Advice.PROBABLY_TRASH -> R.string.advice_trash
+                            Advice.UNSURE -> R.string.advice_unsure
+                        }
+                    ) + (if (opinion.reason.isBlank()) "" else " · " + opinion.reason),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
                 )
                 if (keep) Text(stringResource(R.string.files_keep), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
@@ -260,6 +302,12 @@ private fun FileQuestion(vm: MainViewModel) {
             body = stringResource(R.string.files_ask_trash_info, images, videos, docs, q.items.size - images - videos - docs, formatBytes(q.items.sumOf { it.size }))
             lines = q.items.map { it.name }
             yes = stringResource(R.string.files_yes_trash)
+        }
+        is FileAsk.Advise -> {
+            title = stringResource(R.string.files_ask_advise, q.items.size)
+            body = stringResource(R.string.files_ask_advise_info)
+            lines = q.items.map { it.name }
+            yes = stringResource(R.string.files_yes_advise)
         }
         is FileAsk.Sort -> {
             title = stringResource(R.string.files_ask_sort, q.moves.size)

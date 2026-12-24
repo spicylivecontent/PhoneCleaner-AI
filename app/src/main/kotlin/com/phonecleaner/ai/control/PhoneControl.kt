@@ -33,7 +33,10 @@ interface AgentUi {
     suspend fun confirm(action: String, reason: Guard.Reason): Boolean?
     /** Called when the phone turns out to be locked, and again when it is not. */
     fun locked(on: Boolean) {}
-    suspend fun ask(question: String): String?
+    /** With [reply] false the user can only press Done, not write anything back. */
+    suspend fun ask(question: String, reply: Boolean): String?
+    /** Text on the screen tried to give Claude orders. */
+    fun warned(text: String) {}
 }
 
 object SettingsPages {

@@ -184,11 +184,11 @@ class ControlOverlay(private val service: AccessibilityService) {
      * A question at the top of the screen. The phone below stays usable, so the
      * user can for example enter a PIN and then press Done.
      */
-    suspend fun ask(question: String): String? {
+    suspend fun ask(question: String, reply: Boolean = true): String? {
         val answer = CompletableDeferred<String?>()
         ui {
             closePanel()
-            val view = sheet(service.getString(R.string.control_question), question)
+            val view = sheet(service.getString(R.string.control_question), question + "\n\n" + service.getString(R.string.control_no_secrets))
             val p = params(
                 MATCH_PARENT,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -196,9 +196,8 @@ class ControlOverlay(private val service: AccessibilityService) {
             )
             val field = EditText(service).apply { visibility = View.GONE }
             view.addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            view.addView(
-                buttonRow(
-                    service.getString(R.string.control_reply) to {
+            val buttons = ArrayList<Pair<String, () -> Unit>>()
+            if (reply) buttons += service.getString(R.string.control_reply) to {
                         if (field.visibility == View.GONE) {
                             field.visibility = View.VISIBLE
                             p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
@@ -209,13 +208,12 @@ class ControlOverlay(private val service: AccessibilityService) {
                             }, 200)
                         } else if (field.text.isNotBlank()) answer.complete(field.text.toString().take(500))
                         Unit
-                    },
-                    service.getString(R.string.control_done) to {
-                        answer.complete(field.text.toString().take(500).ifBlank { "Done / Klart" })
-                        Unit
-                    },
-                )
-            )
+            }
+            buttons += service.getString(R.string.control_done) to {
+                answer.complete(field.text.toString().take(500).ifBlank { "Done / Klart" })
+                Unit
+            }
+            view.addView(buttonRow(*buttons.toTypedArray()))
             runCatching { wm.addView(view, p) }.onSuccess { panel = view }.onFailure { answer.complete(null) }
         }
         try {

@@ -14,7 +14,7 @@ object Guard {
         data class Block(val reason: Reason) : Verdict
     }
 
-    enum class Reason { PRIVATE_APP, OWN_APP, PASSWORD, FACTORY_RESET, PAYMENT, DELETE, SEND, INSTALL, ACCOUNT, POWER, PERMISSION, DEBUGGING, UNKNOWN_TARGET }
+    enum class Reason { PRIVATE_APP, OWN_APP, PASSWORD, FACTORY_RESET, PAYMENT, DELETE, SEND, INSTALL, ACCOUNT, POWER, PERMISSION, DEBUGGING, UNKNOWN_TARGET, ADDRESS, INJECTION }
 
     private val i = RegexOption.IGNORE_CASE
 
@@ -175,5 +175,22 @@ object Guard {
         "secure doze_always_on" to flag, "secure charging_sounds_enabled" to flag,
     )
 
-    fun directSetting(target: String, value: String): Boolean = directSettings[target]?.matches(value) == true
+    val KNOWN_DNS = setOf("dns.adguard-dns.com", "family.adguard-dns.com", "dns.quad9.net", "one.one.one.one", "dns.google", "base.dns.mullvad.net", "adblock.dns.mullvad.net")
+
+    /** Whoever runs the DNS server sees every site the phone visits, so only known ones and the user's own choice are accepted. */
+    @Volatile var allowedDns: Set<String> = KNOWN_DNS
+
+    fun directSetting(target: String, value: String): Boolean =
+        directSettings[target]?.matches(value) == true && (target != "global private_dns_specifier" || value.lowercase() in allowedDns)
+
+    /** Something that looks like a web or server address. */
+    private val address = Regex("https?:|www\\.|[a-z0-9-]+\\.(?!0\\b)[a-z]{2,}(/|\\b)|\\d{1,3}(\\.\\d{1,3}){3}", i)
+
+    /** Typing an address can send the phone somewhere: a proxy, a DNS server, a web page. */
+    fun typedAddress(text: String) = address.containsMatchIn(text) && text.trim().lowercase() !in allowedDns
+
+    private val secretQuestion = Regex("lösenord|password|pin|kod\\b|koden|code|bankid|kortnummer|card number|cvc|personnummer|swish", i)
+
+    /** Claude may ask the user to do something secret on the phone, but never to tell it. */
+    fun asksForSecret(question: String) = secretQuestion.containsMatchIn(question)
 }

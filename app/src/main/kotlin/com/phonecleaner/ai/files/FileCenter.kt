@@ -21,10 +21,14 @@ sealed interface FileAsk {
     data class Sort(val moves: List<Move>) : FileAsk
     data class Empty(val entries: List<TrashEntry>) : FileAsk
     data class UndoSort(val moves: List<Move>) : FileAsk
+    /** Sends small versions of these files to Claude. */
+    data class Advise(val items: List<FileItem>) : FileAsk
 }
 
 /** State and actions for the file screens. Works entirely on the phone; nothing is sent anywhere. */
-class FileCenter(private val app: Application, private val scope: CoroutineScope, private val dao: AppDao, root: File = Environment.getExternalStorageDirectory()) {
+class FileCenter(private val app: Application, private val scope: CoroutineScope, private val dao: AppDao, root: File = Environment.getExternalStorageDirectory(),
+    /** Null when there is no API key. */
+    private val advisor: suspend () -> Pair<FileAdvisor, com.phonecleaner.ai.ai.ClaudeModel>? = { null }) {
     private val kit = FileKit(root, app.filesDir)
 
     val access = MutableStateFlow(false)
@@ -36,6 +40,9 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
     val sorted = MutableStateFlow<List<Move>>(emptyList())
     val ask = MutableStateFlow<FileAsk?>(null)
     val message = MutableStateFlow<String?>(null)
+
+    /** What Claude thinks about files it has been shown, by path. */
+    val opinions = MutableStateFlow<Map<String, Opinion>>(emptyMap())
     private var job: Job? = null
 
     @androidx.annotation.VisibleForTesting
@@ -81,9 +88,38 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
         selected.value = if (path in selected.value) selected.value - path else selected.value + path
     }
 
+    /** Compares all pictures. Local; can take a few minutes with thousands of them. */
+    fun findSimilar() {
+        val r = report.value ?: return
+        found.value = 0
+        message.value = null
+        run {
+            val prints = ArrayList<Pair<FileItem, Long>>()
+            r.of(FileKind.IMAGE).forEachIndexed { i, f ->
+                ensureActive()
+                Previews.fingerprint(f.path)?.let { prints += f to it }
+                if (i % 20 == 0) found.value = i
+            }
+            val groups = Similar.group(prints)
+            report.value = report.value?.copy(similar = groups)
+            if (groups.isEmpty()) message.value = app.getString(R.string.files_no_similar)
+        }
+    }
+
+    /** Asks before anything is sent. Takes the files Claude has not seen yet, a limited number at a time. */
+    fun askAdvise(items: List<FileItem>) {
+        val next = items.filter { FileAdvisor.maySend(it) && it.path !in opinions.value }.take(FileAdvisor.MAX_FILES)
+        if (next.isEmpty()) message.value = app.getString(R.string.files_advice_none) else ask.value = FileAsk.Advise(next)
+    }
+
+    /** Ticks what Claude thinks can go. Only marks, like the other choices. */
+    fun selectAdvised(items: List<FileItem>) {
+        selected.value = items.filter { opinions.value[it.path]?.advice == Advice.PROBABLY_TRASH }.map { it.path }.toSet()
+    }
+
     /** Ticks every copy except the one to keep. Only marks: throwing away is a separate step with its own question. */
-    fun selectCopies() {
-        selected.value = report.value?.duplicates.orEmpty().flatMap { it.drop(1) }.map { it.path }.toSet()
+    fun selectCopies(similar: Boolean = false) {
+        selected.value = report.value?.let { if (similar) it.similar else it.duplicates }.orEmpty().flatMap { it.drop(1) }.map { it.path }.toSet()
     }
 
     fun selectNone() {
@@ -99,13 +135,14 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
         app.getString(R.string.folder_receipts), app.getString(R.string.folder_contracts), "PDF", app.getString(R.string.folder_text),
         app.getString(R.string.folder_sheets), app.getString(R.string.folder_slides), app.getString(R.string.folder_books),
         app.getString(R.string.folder_apps), app.getString(R.string.folder_archives), app.getString(R.string.folder_downloads),
+        app.getString(R.string.folder_health), app.getString(R.string.folder_work), app.getString(R.string.folder_travel), app.getString(R.string.folder_manuals), app.getString(R.string.folder_identity),
     )
 
     fun askSort(camera: Boolean) {
         val r = report.value ?: return
         message.value = null
         run {
-            val moves = kit.planSort(r, names(), camera)
+            val moves = kit.planSort(r, names(), camera, opinions.value)
             if (moves.isEmpty()) message.value = app.getString(R.string.files_nothing_to_sort) else ask.value = FileAsk.Sort(moves)
         }
     }
@@ -142,6 +179,29 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
         ask.value = null
         run {
             when (what) {
+                is FileAsk.Advise -> {
+                    val (claude, model) = advisor() ?: throw IllegalStateException(app.getString(R.string.research_need_key))
+                    var cost = 0.0
+                    var seen = 0
+                    found.value = 0
+                    try {
+                        for (batch in what.items.chunked(FileAdvisor.BATCH)) {
+                            ensureActive()
+                            val (answers, usage) = claude.ask(batch.map { Previews.of(it) })
+                            opinions.value = opinions.value + answers
+                            cost += usage.costUsd(model)
+                            seen += batch.size
+                            found.value = seen
+                        }
+                    } catch (e: com.phonecleaner.ai.ai.ClaudeException) {
+                        cost += e.usage.costUsd(model)
+                        throw e
+                    } finally {
+                        val text = app.getString(R.string.files_advised, seen, String.format(java.util.Locale.US, "$%.2f", cost))
+                        if (seen > 0) message.value = text
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { log(text) }
+                    }
+                }
                 is FileAsk.Trash -> {
                     val gone = kit.trash(what.items, report.value?.duplicates.orEmpty())
                     val paths = gone.map { it.path }.toSet()
@@ -191,6 +251,7 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
     private fun forget(paths: Set<String>) {
         val r = report.value ?: return
         fun List<FileItem>.left() = filter { it.path !in paths }
-        report.value = FileReport(r.files.left(), r.duplicates.map { it.left() }.filter { it.size > 1 }, r.large.left(), r.screenshots.left(), r.oldDownloads.left(), r.apks.left())
+        report.value = FileReport(r.files.left(), r.duplicates.map { it.left() }.filter { it.size > 1 }, r.large.left(), r.screenshots.left(), r.oldDownloads.left(), r.apks.left(),
+            r.similar.map { it.left() }.filter { it.size > 1 })
     }
 }

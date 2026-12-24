@@ -68,6 +68,7 @@ fun ControlScreen(vm: MainViewModel) {
             ),
             container = MaterialTheme.colorScheme.secondaryContainer,
         ) {
+            agent.warning?.let { Text(stringResource(R.string.control_warning, it), color = MaterialTheme.colorScheme.error) }
             agent.error?.let { Text(stringResource(R.string.error_fmt, it), color = MaterialTheme.colorScheme.error) }
             if (agent.summary.isNotBlank()) BodyText(agent.summary)
             if (agent.remaining.isNotBlank()) BodyText(stringResource(R.string.control_remaining, agent.remaining))

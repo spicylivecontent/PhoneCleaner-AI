@@ -27,7 +27,16 @@ Reglerna känner igen svenska och engelska texter.
 
 ## Filer
 
-Appen hittar dubbletter, stora filer, gamla skärmbilder och nedladdningar, och kan sortera lösa filer i mappar. Allt sker lokalt; Claude ser aldrig filerna. Inget tas bort utan att användaren har valt det och svarat ja, det hamnar först i appens papperskorg och den töms aldrig automatiskt. Inget skrivs över, och sista kopian av en dubblett blir alltid kvar (`files/FileKit.kt`).
+Appen hittar dubbletter, stora filer, gamla skärmbilder och nedladdningar, och kan sortera lösa filer i mappar. Allt sker lokalt, om användaren inte uttryckligen ber Claude titta på valda filer. Inget tas bort utan att användaren har valt det och svarat ja, det hamnar först i appens papperskorg och den töms aldrig automatiskt. Inget skrivs över, och sista kopian av en dubblett blir alltid kvar (`files/FileKit.kt`).
+
+## Skydd mot promptinjektion
+
+Text på skärmen, i filer, i appnamn och på webbsidor kan vara skriven för att lura en AI. Skyddet bygger därför inte på att Claude låter bli att lyda, utan på vad som är möjligt:
+
+- Filhjälpen (`files/FileAdvisor.kt`) har inga verktyg. Den kan bara svara med val ur fasta listor, och appen kastar allt annat.
+- Skärmstyrningen går genom `control/Guard.kt` oavsett vad Claude vill. Om text på skärmen försöker ge order (`control/Injection.kt`) måste användaren godkänna varje ändring resten av uppdraget.
+- Claude kan be användaren göra något hemligt på telefonen men aldrig ta emot lösenord eller koder, och DNS-servrar begränsas till kända och användarens egen.
+- En app som telefonen själv bedömer som misstänkt kan inte bli skyddad av att AI:n luras svara "behåll".
 
 ## Anslutning
 

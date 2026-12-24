@@ -290,8 +290,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     data class Row(val app: AppInfo, val analysis: AnalysisEntity?) {
         val group: Group = when {
-            app.locked || analysis?.verdict == "keep" -> Group.LOCKED
-            analysis?.suspectedMalware == true || app.suspicious -> Group.MALWARE
+            app.locked -> Group.LOCKED
+            // What the phone itself shows outweighs the AI's opinion: a harmful app could
+            // have tricked it, through its name or a web page, into answering "keep".
+            app.suspicious -> Group.MALWARE
+            analysis?.verdict == "keep" -> Group.LOCKED
+            analysis?.suspectedMalware == true -> Group.MALWARE
             analysis?.isAdOrTracker == true -> Group.ADS
             analysis?.verdict == "safe" -> Group.SAFE
             else -> Group.UNSURE
@@ -395,7 +399,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Files ----
-    val files = com.phonecleaner.ai.files.FileCenter(app, viewModelScope, dao)
+    val files = com.phonecleaner.ai.files.FileCenter(app, viewModelScope, dao) {
+        val m = controlModel.value
+        (apiKeyOverride ?: prefs.apiKey())?.let { com.phonecleaner.ai.files.FileAdvisor(ClaudeClient(it, m, apiBaseUrl), m, swedish) to m }
+    }
 
     // ---- Weekly check ----
     val weekly = MutableStateFlow(WeeklyCheck.isOn(app))
@@ -456,6 +463,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return null
         }
         if (setup) AdbManager.autoPair = true
+        com.phonecleaner.ai.control.Guard.allowedDns = com.phonecleaner.ai.control.Guard.KNOWN_DNS + dnsHost.value
         val m = controlModel.value
         val job = AgentRunner.start(
             AgentRunner.Request(

@@ -524,4 +524,14 @@ class AppFlowTest {
         finishWork()
         assertEquals("back to the level it had", 10, phone.buckets["com.some.game"])
     }
+
+    @Test fun aHarmfulAppCannotTalkItselfIntoBeingProtected() {
+        scan()
+        runBlocking { AppDb.get(app).dao().upsertAnalyses(listOf(analysis("com.evil.cleaner", "keep"))) }
+        await("analysis") { vm.rows.value.any { it.analysis != null } }
+        val row = vm.rows.value.single { it.app.pkg == "com.evil.cleaner" }
+        assertEquals(Group.MALWARE, row.group)
+        assertTrue("the user can still remove it", row.selectable)
+        assertFalse(row.defaultChecked)
+    }
 }
