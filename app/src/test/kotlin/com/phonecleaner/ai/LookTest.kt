@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -59,9 +60,13 @@ class LookTest {
         vm = ViewModelProvider(rule.activity.application as App)[MainViewModel::class.java]
         File(rule.activity.filesDir, "scan.json").delete()
         rule.runOnUiThread { vm.scan.value = null; vm.hasApiKey.value = false; vm.todo.value.forEach { vm.removeTodo(it.id) } }
+        val data = android.os.Environment.getDataDirectory()
+        org.robolectric.shadows.ShadowStatFs.registerStats(data, 31_250_000, 3_437_500, 3_437_500)
+        rule.runOnUiThread { vm.loadSpeed() }
         page("home-first")
         rule.runOnUiThread { vm.go(Screen.CONNECTION) }
-        rule.onNodeWithText("▸ " + rule.activity.getString(R.string.conn_manual)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(rule.activity.getString(R.string.conn_manual)).performScrollTo().performClick()
         page("connection-first")
         page("files-first", Screen.FILES)
 
@@ -84,6 +89,7 @@ class LookTest {
         rule.onNodeWithText(rule.activity.getString(R.string.pile_documents), substring = true).performClick()
         rule.runOnUiThread { vm.files.toggle(vm.files.report.value!!.files.first { it.name == "faktura.pdf" }.path) }
         page("files-pile")
+        rule.runOnUiThread { vm.go(Screen.HOME); vm.go(Screen.FILES) }
 
         rule.runOnUiThread { vm.go(Screen.LIST) }
         rule.onNodeWithText("Does com.miui.msa.global things.").performClick()

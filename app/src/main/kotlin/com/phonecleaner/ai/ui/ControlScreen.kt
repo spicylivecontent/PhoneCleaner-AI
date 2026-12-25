@@ -36,7 +36,7 @@ fun ControlScreen(vm: MainViewModel) {
     val can = controlOn && hasKey && !agent.running && !auto.running && !list.running
 
     Page {
-        BodyText(stringResource(R.string.control_intro))
+        Lead(stringResource(R.string.control_intro))
         if (!hasKey) WarningText(stringResource(R.string.research_need_key))
         if (!controlOn) WarningText(stringResource(R.string.err_control))
         AgentError(vm)
@@ -50,7 +50,9 @@ fun ControlScreen(vm: MainViewModel) {
                         agent.error != null || !agent.success -> R.string.control_not_finished
                         else -> R.string.control_finished
                     }
-                )
+                ),
+                symbol = if (agent.error == null && agent.success && !agent.stopped) Symbol.CHECK else Symbol.INFO,
+                mood = if (agent.error == null && agent.success && !agent.stopped) Mood.GOOD else Mood.NORMAL,
             ) {
                 if (agent.summary.isNotBlank()) BodyText(agent.summary)
                 if (agent.remaining.isNotBlank()) BodyText(stringResource(R.string.control_remaining, agent.remaining))
@@ -78,44 +80,45 @@ fun ControlScreen(vm: MainViewModel) {
             val go = { pendingTask = own; pendingTitle = title }
             val wide = Modifier.fillMaxWidth().padding(top = 12.dp)
             // While Claude works, the stop button is the filled one.
-            if (agent.running) SideButton(stringResource(R.string.control_run), go, wide, false)
-            else MainButton(stringResource(R.string.control_run), go, wide, can && own.isNotBlank())
+            if (agent.running) SideButton(stringResource(R.string.control_run), go, wide, false, Symbol.SPARKLES)
+            else MainButton(stringResource(R.string.control_run), go, wide, can && own.isNotBlank(), Symbol.SPARKLES)
         }
-        Section(stringResource(R.string.control_presets)) {
-            listOf(
-                R.string.task_everything to AgentTasks.EVERYTHING,
-                R.string.task_ads to AgentTasks.ADS,
-                R.string.task_battery to AgentTasks.BATTERY,
-                R.string.task_privacy to AgentTasks.PRIVACY,
-            ).forEach { (name, task) ->
-                val title = stringResource(name)
-                LineRow(title, null, enabled = can) { pendingTask = task; pendingTitle = title }
-            }
+        Group(stringResource(R.string.control_presets)) {
+            Preset(R.string.task_everything, Symbol.TUNE, can) { pendingTask = AgentTasks.EVERYTHING; pendingTitle = it }
+            Preset(R.string.task_ads, Symbol.ADS, can) { pendingTask = AgentTasks.ADS; pendingTitle = it }
+            Preset(R.string.task_battery, Symbol.BATTERY, can) { pendingTask = AgentTasks.BATTERY; pendingTitle = it }
+            Preset(R.string.task_privacy, Symbol.PRIVATE, can) { pendingTask = AgentTasks.PRIVACY; pendingTitle = it }
         }
-        Section(stringResource(R.string.control_rules_title)) { BodyText(stringResource(R.string.control_rules)) }
-        Section(stringResource(R.string.private_title)) {
-            val marked by vm.privateApps.collectAsStateWithLifecycle()
-            var open by rememberSaveable { mutableStateOf(false) }
-            BodyText(stringResource(R.string.private_info))
-            Buttons { SideButton(stringResource(R.string.private_choose), { open = !open }) }
-            if (open) {
+        val todo by vm.todo.collectAsStateWithLifecycle()
+        val marked by vm.privateApps.collectAsStateWithLifecycle()
+        Group(modifier = Modifier.padding(top = 14.dp)) {
+            LineRow(stringResource(R.string.todo_title), stringResource(R.string.todo_subtitle, todo.count { it.selected }), symbol = Symbol.TODO) { vm.go(Screen.TODO) }
+            MoreRow(stringResource(R.string.private_title), stringResource(R.string.private_info), Symbol.LOCK) {
                 val apps by produceState(emptyList<Triple<String, String, Boolean>>()) { value = vm.appsForPrivacy() }
                 apps.forEach { (pkg, label, always) ->
                     CheckRow(label, always || pkg in marked, enabled = !always && !agent.running) { vm.setPrivate(pkg, it) }
                 }
             }
+            MoreRow(stringResource(R.string.control_rules_title), symbol = Symbol.SHIELD) { BodyText(stringResource(R.string.control_rules)) }
         }
         if (agent.steps.isNotEmpty()) Section(stringResource(R.string.control_steps, agent.steps.size)) {
-            agent.steps.takeLast(60).forEach { SmallText("• $it", Modifier.padding(top = 4.dp)) }
+            // The newest first: that is the one to follow while it works.
+            agent.steps.takeLast(60).asReversed().forEach { SmallText(it, Modifier.padding(top = 6.dp), look.text) }
         }
     }
 
     pendingTitle?.let { title ->
-        AskDialog(title, stringResource(R.string.auto_confirm_yes), { pendingTitle = null; vm.startTask(title, pendingTask) }, { pendingTitle = null }) {
+        AskDialog(title, stringResource(R.string.auto_confirm_yes), { pendingTitle = null; vm.startTask(title, pendingTask) }, { pendingTitle = null }, symbol = Symbol.SPARKLES) {
             Text(stringResource(R.string.control_start_text, String.format(Locale.US, "$%.2f", budget)))
             if (!ready) Text(stringResource(R.string.control_not_undoable), Modifier.padding(top = 8.dp))
         }
     }
+}
+
+@Composable
+private fun Preset(name: Int, symbol: Symbol, enabled: Boolean, onChoose: (String) -> Unit) {
+    val title = stringResource(name)
+    LineRow(title, null, symbol = symbol, enabled = enabled) { onChoose(title) }
 }
 
 /** What Claude is doing right now, with a stop button. */
@@ -123,10 +126,10 @@ fun ControlScreen(vm: MainViewModel) {
 fun AgentProgress(vm: MainViewModel) {
     val agent by vm.agent.collectAsStateWithLifecycle()
     if (!agent.running) return
-    Sign(agent.title) {
+    Sign(agent.title, symbol = Symbol.SPARKLES) {
         SignProgress()
         BodyText(agent.status)
-        BodyText(stringResource(R.string.control_cost, String.format(Locale.US, "$%.2f", agent.costUsd)))
+        BodyText(stringResource(R.string.control_cost, String.format(Locale.US, "$%.2f", agent.costUsd)), color = look.muted)
+        MainButton(stringResource(R.string.control_stop), { vm.stopAgent() }, Modifier.fillMaxWidth().padding(top = 16.dp), symbol = Symbol.STOP)
     }
-    MainButton(stringResource(R.string.control_stop), { vm.stopAgent() }, Modifier.fillMaxWidth().padding(top = 12.dp))
 }

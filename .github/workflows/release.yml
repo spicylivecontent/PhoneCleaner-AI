@@ -60,8 +60,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${{ github.run_number }}.${{ github.run_attempt }}"
+          # A build started by hand from another branch is a trial: a draft that only the owner can see.
+          KIND=--latest; [ "$GITHUB_REF" = refs/heads/main ] || KIND=--draft
           gh release create "$TAG" PhoneCleanerAI.apk \
             --target "${{ github.sha }}" \
             --title "PhoneCleaner AI build ${{ github.run_number }}" \
             --notes "Commit ${{ github.sha }}. Download PhoneCleanerAI.apk below and open it on the phone." \
-            --latest
+            "$KIND"

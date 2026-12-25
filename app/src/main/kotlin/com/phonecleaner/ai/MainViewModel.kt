@@ -43,7 +43,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-enum class Screen { HOME, CONTROL, TODO, SPEED, FILES, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS }
+/** The first five are the tabs at the bottom. The others are opened from them. */
+enum class Screen {
+    HOME, APPS, FILES, CONTROL, MORE,
+    TODO, SPEED, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS;
+
+    val isTab get() = ordinal <= MORE.ordinal
+}
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val screen = MutableStateFlow(Screen.HOME)
@@ -53,8 +59,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Output of the harmless "id" command, proving the shell works. */
     val shellTest = MutableStateFlow<String?>(null)
 
+    /** The way here, so that back leads to where the user came from. */
+    /** The list that is open on the file page, by name. */
+    val filePile = MutableStateFlow<String?>(null)
+    val trail = MutableStateFlow<List<Screen>>(emptyList())
+
     fun go(s: Screen) {
+        val now = screen.value
+        trail.value = when {
+            s == Screen.HOME -> emptyList()
+            s.isTab -> listOf(Screen.HOME)
+            s == now -> trail.value
+            // Already on the way here: continue from there instead of going round in circles.
+            s in trail.value -> trail.value.takeWhile { it != s }
+            else -> trail.value + now
+        }
         screen.value = s
+    }
+
+    fun back() {
+        val to = trail.value.lastOrNull() ?: Screen.HOME
+        trail.value = trail.value.dropLast(1)
+        screen.value = to
     }
 
     fun refreshShizuku() = ShizukuManager.retry()

@@ -1,8 +1,6 @@
 package com.phonecleaner.ai.ui
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +29,7 @@ fun PlanDialogs(vm: MainViewModel) {
 
     plan?.let { p ->
         val removals = p.count { it.kind == Ops.UNINSTALL }
-        AskDialog(stringResource(R.string.confirm_title), stringResource(R.string.confirm_yes), { vm.confirmPlan() }, { vm.cancelPlan() }) {
+        AskDialog(stringResource(R.string.confirm_title), stringResource(R.string.confirm_yes), { vm.confirmPlan() }, { vm.cancelPlan() }, symbol = Symbol.LIST) {
             Text(stringResource(R.string.confirm_intro))
             if (removals > 0) Text(stringResource(R.string.confirm_removals_fmt, removals), Modifier.padding(top = 8.dp))
             if (p.size > removals) Text(stringResource(R.string.confirm_changes_fmt, p.size - removals), Modifier.padding(top = 8.dp))
@@ -48,7 +46,7 @@ fun PlanDialogs(vm: MainViewModel) {
 
     val revert by vm.pendingRevert.collectAsStateWithLifecycle()
     revert?.let { list ->
-        AskDialog(stringResource(R.string.restore_all_title), stringResource(R.string.confirm_yes), { vm.confirmRevert() }, { vm.cancelRevert() }) {
+        AskDialog(stringResource(R.string.restore_all_title), stringResource(R.string.confirm_yes), { vm.confirmRevert() }, { vm.cancelRevert() }, symbol = Symbol.UNDO) {
             Text(stringResource(R.string.restore_all_text, list.size))
             DialogHeading(stringResource(R.string.confirm_commands))
             list.forEach {
@@ -59,16 +57,17 @@ fun PlanDialogs(vm: MainViewModel) {
     }
 
     if (work.visible) AskDialog(
-        stringResource(if (work.restoring) R.string.work_restoring else R.string.work_title), stringResource(R.string.ok),
-        onYes = { vm.dismissWork() }, onNo = null, onDismiss = { vm.dismissWork() }, ready = !work.running,
+        stringResource(if (!work.running) R.string.control_done else if (work.restoring) R.string.work_restoring else R.string.work_title), stringResource(R.string.ok),
+        onYes = { vm.dismissWork() }, onNo = null, onDismiss = { vm.dismissWork() }, ready = !work.running, symbol = if (work.running) Symbol.TIMER else if (work.error != null || work.failed.isNotEmpty()) Symbol.WARNING else Symbol.CHECK,
+        color = if (work.running) look.line else if (work.error != null || work.failed.isNotEmpty()) look.warning else look.good,
     ) {
         if (work.error == MainViewModel.ERR_SHIZUKU) WarningText(stringResource(R.string.need_shizuku))
         else if (work.error == MainViewModel.ERR_ROOT) WarningText(stringResource(R.string.err_root))
         else {
-            if (work.total > 0) LinearProgressIndicator({ work.done / work.total.toFloat() }, Modifier.fillMaxWidth(), trackColor = look.hairline)
+            if (work.total > 0) Meter(work.done / work.total.toFloat())
             Text(stringResource(R.string.work_progress_fmt, work.done, work.total, work.succeeded), Modifier.padding(top = 8.dp))
             if (work.measuring) Text(stringResource(R.string.speed_measuring), Modifier.padding(top = 8.dp))
-            work.freedBytes?.let { Text(stringResource(R.string.speed_freed, formatBytes(it)), Modifier.padding(top = 8.dp)) }
+            work.freedBytes?.let { Text(stringResource(R.string.speed_freed, formatBytes(it)), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.headlineMedium, color = look.good) }
             if (!work.running && work.timings.isNotEmpty()) {
                 DialogHeading(stringResource(R.string.speed_timings))
                 work.timings.forEach { t -> Text("${t.label}: ${t.before} → ${t.after ?: "?"} ms") }

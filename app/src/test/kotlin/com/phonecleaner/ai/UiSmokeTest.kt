@@ -5,6 +5,11 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -74,18 +79,26 @@ class UiSmokeTest {
         rule.waitForIdle()
     }
 
+    /** Presses one of the tabs at the bottom. Its word can also be the heading of the page. */
+    private fun tab(name: Int) {
+        rule.onNode(hasText(str(name)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        rule.waitForIdle()
+    }
+
     private fun walkThrough() {
         vm = ViewModelProvider(app as App)[MainViewModel::class.java]
         // Robolectric can hand a later test the previous test's files; always start from "not scanned".
         java.io.File(app.filesDir, "scan.json").delete()
-        rule.runOnUiThread { vm.scan.value = null }
+        rule.runOnUiThread { vm.scan.value = null; vm.todo.value.forEach { vm.removeTodo(it.id) } }
+        // The database lives as long as the process, so an earlier test class may have left its analyses.
+        runBlocking { AppDb.get(app).dao().clearAnalyses() }
         rule.waitForIdle()
 
         // Start page without Shizuku: explains how to start it.
         rule.onNodeWithText(str(R.string.setup_title)).assertIsDisplayed()
         rule.onNodeWithText(str(R.string.setup_control_on)).assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.auto_title)).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.step_control)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.auto_later)).performScrollTo().assertIsDisplayed()
+        tab(R.string.tab_claude)
         rule.onNodeWithText(str(R.string.err_control)).assertIsDisplayed()
         rule.onNodeWithText(str(R.string.task_ads)).performScrollTo().assertIsDisplayed()
         rule.runOnUiThread { vm.go(Screen.HOME) }
@@ -95,9 +108,10 @@ class UiSmokeTest {
         rule.onNodeWithText("Tystare").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(str(R.string.todo_start, 2)).performScrollTo().assertIsDisplayed()
         rule.runOnUiThread { vm.todo.value.forEach { vm.removeTodo(it.id) }; vm.go(Screen.HOME) }
+        tab(R.string.tab_more)
         rule.onNodeWithText(str(R.string.weekly_title)).performScrollTo().assertIsDisplayed()
         // Files: permission page first, then the piles, and the question before anything is moved.
-        rule.onNodeWithText(str(R.string.files_title)).performScrollTo().performClick()
+        tab(R.string.tab_files)
         rule.onNodeWithText(str(R.string.files_access_button)).assertIsDisplayed()
         val shared = android.os.Environment.getExternalStorageDirectory()
         val doc = java.io.File(shared, "Download/faktura.pdf").apply { parentFile!!.mkdirs(); writeText("x".repeat(5000)); setLastModified(System.currentTimeMillis() - 90_000_000L) }
@@ -117,7 +131,7 @@ class UiSmokeTest {
         rule.runOnUiThread { vm.go(Screen.HOME) }
         rule.onNodeWithText(str(R.string.setup_connection_self)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.conn_pair_start)).assertIsDisplayed()
-        rule.onNodeWithText("▸ " + str(R.string.conn_manual)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.conn_manual)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.conn_pair_button)).performScrollTo().assertIsDisplayed()
 
         phone = samplePhone(ApplicationProvider.getApplicationContext())
@@ -136,6 +150,7 @@ class UiSmokeTest {
         assertTrue(phone.mutating.isEmpty())
 
         // Scan screen: run the scan from its button.
+        tab(R.string.tab_apps)
         rule.onNodeWithText(str(R.string.step_scan)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.scan_start)).performClick()
         waitFor("scan") { vm.scan.value != null && !vm.scanning.value }
@@ -162,7 +177,9 @@ class UiSmokeTest {
         // Research screen: plan and cost estimate.
         rule.runOnUiThread { vm.go(Screen.RESEARCH) }
         rule.onNodeWithText(str(R.string.research_plan)).assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.research_plan_fmt, 9, 0, 7, 1)).assertIsDisplayed()
+        val plan = rule.onAllNodesWithText(str(R.string.research_plan_fmt, 9, 0, 7, 1))
+        waitFor("plan") { plan.fetchSemanticsNodes().isNotEmpty() || error(rule.onAllNodes(hasText("", substring = true)).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text) }.toString()) }
+        plan[0].performScrollTo().assertIsDisplayed()
         rule.runOnUiThread {
             vm.research.value = MainViewModel.ResearchState(
                 running = false, batchesTotal = 3, batchesDone = 2, packagesDone = 20, batchesFailed = 1,
@@ -177,8 +194,8 @@ class UiSmokeTest {
         // Review list: groups, search, details, untick all.
         rule.runOnUiThread { vm.go(Screen.LIST) }
         rule.onNodeWithText(str(R.string.list_selected_fmt, 4)).assertIsDisplayed()
-        rule.onNodeWithText("▾ " + str(R.string.group_malware) + "  (1)").assertIsDisplayed()
-        rule.onNodeWithText("▸ " + str(R.string.group_locked) + "  (10)").assertIsDisplayed()
+        rule.onNode(hasText(str(R.string.group_malware)) and hasText("1") and hasStateDescription(str(R.string.shown))).assertIsDisplayed()
+        rule.onNode(hasText(str(R.string.group_locked)) and hasText("10") and hasStateDescription(str(R.string.hidden))).performScrollTo()
         rule.onNodeWithText(str(R.string.list_search)).performTextInput("msa")
         rule.waitForIdle()
         assertEquals(0, rule.onAllNodesWithText("com.miui.analytics").fetchSemanticsNodes().size)
@@ -232,8 +249,10 @@ class UiSmokeTest {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(ran))
         rule.onNodeWithText(ran).assertIsDisplayed()
 
-        // Back to the start page.
-        rule.activity.onBackPressedDispatcher.let { d -> rule.runOnUiThread { d.onBackPressed() } }
+        // Back goes the same way as one came, and ends on the start page.
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(Screen.RESTORE, vm.screen.value)
+        repeat(20) { if (vm.screen.value != Screen.HOME) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() } }
         rule.onNodeWithText(str(R.string.home_intro)).assertIsDisplayed()
 
         // Detail sheet: explanation, risk and sources.

@@ -33,7 +33,7 @@ class WorkService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.work_notification))
             .setContentIntent(open)
@@ -76,7 +76,7 @@ class WorkService : Service() {
             nm.notify(
                 LOCKED_ID,
                 NotificationCompat.Builder(context, CHANNEL + "_alert")
-                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(context.getString(R.string.work_unlock))
                     .setContentText(context.getString(R.string.work_unlock_text))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)

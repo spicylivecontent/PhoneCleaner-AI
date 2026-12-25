@@ -100,7 +100,7 @@ class WeeklyCheck : JobService() {
             )
             nm.notify(
                 45,
-                NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_launcher_foreground)
+                NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(context.getString(R.string.weekly_title)).setContentText(lines.first())
                     .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n"))).setContentIntent(open).setAutoCancel(true).build(),
             )

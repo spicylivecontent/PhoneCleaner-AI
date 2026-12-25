@@ -4,26 +4,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -47,8 +37,8 @@ fun SettingsScreen(vm: MainViewModel) {
 
     Page {
         Section(stringResource(R.string.settings_api_key)) {
-            BodyText(stringResource(R.string.settings_api_key_info))
-            BodyText(stringResource(if (hasKey) R.string.settings_key_saved else R.string.settings_key_missing))
+            BodyText(stringResource(R.string.settings_api_key_info), color = look.muted)
+            if (hasKey) DoneText(stringResource(R.string.settings_key_saved)) else WarningText(stringResource(R.string.settings_key_missing))
             Field(
                 keyInput, { keyInput = it }, "sk-ant-…", Modifier.padding(top = 10.dp),
                 hide = PasswordVisualTransformation(), keyboard = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -70,30 +60,32 @@ fun SettingsScreen(vm: MainViewModel) {
         ModelCard(stringResource(R.string.settings_model), stringResource(R.string.settings_model_info), model) { vm.setModel(it) }
         ModelCard(stringResource(R.string.settings_control_model), stringResource(R.string.settings_control_model_info), controlModel) { vm.setControlModel(it) }
         Section(stringResource(R.string.settings_learned)) {
-            BodyText(stringResource(R.string.settings_learned_info))
+            BodyText(stringResource(R.string.settings_learned_info), color = look.muted)
             learned.forEach { SmallText("• $it", Modifier.padding(top = 4.dp)) }
             Buttons { SideButton(stringResource(R.string.settings_learned_clear), { vm.forgetLearned() }, enabled = learned.isNotEmpty()) }
         }
         Section(stringResource(R.string.settings_dns)) {
-            BodyText(stringResource(R.string.settings_dns_info))
+            BodyText(stringResource(R.string.settings_dns_info), color = look.muted)
             Field(dnsInput, { dnsInput = it }, null, Modifier.padding(top = 10.dp))
             Buttons { SideButton(stringResource(R.string.save), { vm.setDnsHost(dnsInput) }) }
         }
         Section(stringResource(R.string.settings_cache)) {
-            BodyText(stringResource(R.string.settings_cache_info))
+            BodyText(stringResource(R.string.settings_cache_info), color = look.muted)
             Buttons { SideButton(stringResource(R.string.settings_cache_clear), { vm.clearAnalysisCache() }) }
         }
         Section(stringResource(R.string.settings_budget)) {
-            BodyText(stringResource(R.string.settings_budget_info))
+            BodyText(stringResource(R.string.settings_budget_info), color = look.muted)
             Choices(listOf(1f, 2f, 5f, 10f).map { "$" + it.toInt() to it }, budget) { vm.setBudget(it) }
         }
-        BodyText(stringResource(R.string.settings_language_info), Modifier.padding(top = 24.dp))
-        if (Build.VERSION.SDK_INT >= 33) {
-            val ctx = LocalContext.current
-            Buttons {
-                SideButton(stringResource(R.string.settings_language_button), {
-                    runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }
-                })
+        Section(stringResource(R.string.settings_language)) {
+            BodyText(stringResource(R.string.settings_language_info))
+            if (Build.VERSION.SDK_INT >= 33) {
+                val ctx = LocalContext.current
+                Buttons {
+                    SideButton(stringResource(R.string.settings_language_button), {
+                        runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }
+                    }, symbol = Symbol.LANGUAGE)
+                }
             }
         }
     }
@@ -102,18 +94,7 @@ fun SettingsScreen(vm: MainViewModel) {
 @Composable
 private fun ModelCard(title: String, info: String, chosen: ClaudeModel, onChoose: (ClaudeModel) -> Unit) {
     Section(title) {
-        BodyText(info)
-        ClaudeModel.entries.forEach { m ->
-            Row(
-                Modifier.fillMaxWidth().selectable(selected = m == chosen, role = Role.RadioButton, onClick = { onChoose(m) }).heightIn(min = Measure.row),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = m == chosen, onClick = null, modifier = Modifier.padding(end = 14.dp))
-                Column(Modifier.padding(vertical = 8.dp)) {
-                    Text(m.title, style = MaterialTheme.typography.titleMedium)
-                    SmallText(String.format(Locale.US, "$%.2f / $%.2f per 1M tokens", m.inPrice, m.outPrice))
-                }
-            }
-        }
+        BodyText(info, color = look.muted)
+        ClaudeModel.entries.forEach { m -> ChoiceRow(m.title, String.format(Locale.US, "$%.2f / $%.2f per 1M tokens", m.inPrice, m.outPrice), m == chosen) { onChoose(m) } }
     }
 }

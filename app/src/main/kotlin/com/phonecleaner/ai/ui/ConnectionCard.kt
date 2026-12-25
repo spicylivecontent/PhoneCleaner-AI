@@ -11,10 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,24 +48,20 @@ fun ConnectionCard(vm: MainViewModel) {
     val shizuku by vm.shizukuState.collectAsStateWithLifecycle()
     val test by vm.shellTest.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    var manual by rememberSaveable { mutableStateOf(false) }
     var pairPort by rememberSaveable { mutableStateOf("") }
     var pairCode by rememberSaveable { mutableStateOf("") }
     var connectPort by rememberSaveable { mutableStateOf("") }
     var notifDenied by rememberSaveable { mutableStateOf(false) }
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) runCatching { PairingService.start(ctx) } else {
-            notifDenied = true
-            manual = true
-        }
+        if (granted) runCatching { PairingService.start(ctx) } else notifDenied = true
     }
     fun startPairing() {
         AdbManager.autoPair = true
         val needsAsk = Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needsAsk) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        else runCatching { PairingService.start(ctx) }.onFailure { manual = true }
+        else runCatching { PairingService.start(ctx) }.onFailure { notifDenied = true }
     }
 
     if (ready) {
@@ -76,11 +70,11 @@ fun ConnectionCard(vm: MainViewModel) {
             0 -> stringResource(R.string.shizuku_uid_root)
             else -> "uid $uid"
         }
-        Sign(stringResource(if (adb == AdbState.READY) R.string.conn_ready_adb else R.string.conn_ready_shizuku)) {
-            BodyText(stringResource(R.string.shizuku_runs_as, who))
+        Sign(stringResource(if (adb == AdbState.READY) R.string.conn_ready_adb else R.string.conn_ready_shizuku), symbol = Symbol.PLUG, mood = Mood.GOOD) {
+            BodyText(stringResource(R.string.shizuku_runs_as, who), color = look.muted)
+            Buttons { SideButton(stringResource(R.string.shizuku_test), { vm.testShell() }) }
+            test?.let { CommandText(it, Modifier.padding(top = 12.dp)) }
         }
-        Buttons { SideButton(stringResource(R.string.shizuku_test), { vm.testShell() }) }
-        test?.let { CommandText(it, Modifier.padding(top = 12.dp)) }
         return
     }
 
@@ -95,35 +89,36 @@ fun ConnectionCard(vm: MainViewModel) {
         AdbState.ERROR -> R.string.adb_error
     }
     val searching = adb == AdbState.SEARCHING || adb == AdbState.CONNECTING || adb == AdbState.PAIRING
-    if (searching) Text(stringResource(status), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+    if (searching) Sign(stringResource(status), symbol = Symbol.WIFI) { SignProgress() }
     else WarningText(stringResource(status))
-    detail?.let { CommandText(stringResource(R.string.adb_detail_fmt, it), Modifier.padding(top = 4.dp), look.muted) }
-    BodyText(stringResource(R.string.conn_howto))
+    detail?.let { CommandText(stringResource(R.string.adb_detail_fmt, it), Modifier.padding(horizontal = Measure.inside).padding(top = 8.dp), look.muted) }
+    BodyText(stringResource(R.string.conn_howto), Modifier.padding(top = 6.dp))
     if (notifDenied) WarningText(stringResource(R.string.conn_notif_denied))
+    MainButton(stringResource(R.string.conn_pair_start), { startPairing() }, Modifier.fillMaxWidth().padding(top = 16.dp))
     Buttons {
         SideButton(stringResource(R.string.open_dev_options), {
             runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-        })
-        MainButton(stringResource(R.string.conn_pair_start), { startPairing() })
+        }, symbol = Symbol.OPEN)
         SideButton(stringResource(R.string.conn_connect), { vm.connectAdb() }, enabled = adb != AdbState.SEARCHING && adb != AdbState.CONNECTING)
     }
-    LinkButton((if (manual) "▾ " else "▸ ") + stringResource(R.string.conn_manual), { manual = !manual }, Modifier.offset(x = (-10).dp).padding(top = 8.dp))
-    if (manual) {
-        val number = KeyboardOptions(keyboardType = KeyboardType.Number)
-        BodyText(stringResource(R.string.conn_manual_info))
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Field(pairPort, { pairPort = it.filter(Char::isDigit).take(5) }, stringResource(R.string.conn_pair_port), Modifier.weight(1f), keyboard = number)
-            Field(pairCode, { pairCode = it.filter(Char::isDigit).take(6) }, stringResource(R.string.conn_pair_code), Modifier.weight(1f), keyboard = number)
-        }
-        Buttons {
-            SideButton(
-                stringResource(R.string.conn_pair_button), { vm.pairAdb(pairPort.toInt(), pairCode) },
-                enabled = pairPort.toIntOrNull() in 1..65535 && pairCode.length == 6,
-            )
-        }
-        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Field(connectPort, { connectPort = it.filter(Char::isDigit).take(5) }, stringResource(R.string.conn_connect_port), Modifier.weight(1f), keyboard = number)
-            SideButton(stringResource(R.string.conn_connect), { vm.connectAdb(connectPort.toInt()) }, enabled = connectPort.toIntOrNull() in 1..65535)
+    Group(modifier = Modifier.padding(top = 16.dp)) {
+        MoreRow(stringResource(R.string.conn_manual), symbol = Symbol.TUNE, startOpen = notifDenied) {
+            val number = KeyboardOptions(keyboardType = KeyboardType.Number)
+            BodyText(stringResource(R.string.conn_manual_info))
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(pairPort, { pairPort = it.filter(Char::isDigit).take(5) }, stringResource(R.string.conn_pair_port), Modifier.weight(1f), keyboard = number)
+                Field(pairCode, { pairCode = it.filter(Char::isDigit).take(6) }, stringResource(R.string.conn_pair_code), Modifier.weight(1f), keyboard = number)
+            }
+            Buttons {
+                SideButton(
+                    stringResource(R.string.conn_pair_button), { vm.pairAdb(pairPort.toInt(), pairCode) },
+                    enabled = pairPort.toIntOrNull() in 1..65535 && pairCode.length == 6,
+                )
+            }
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Field(connectPort, { connectPort = it.filter(Char::isDigit).take(5) }, stringResource(R.string.conn_connect_port), Modifier.weight(1f), keyboard = number)
+                SideButton(stringResource(R.string.conn_connect), { vm.connectAdb(connectPort.toInt()) }, enabled = connectPort.toIntOrNull() in 1..65535)
+            }
         }
     }
 
@@ -144,10 +139,13 @@ fun ConnectionCard(vm: MainViewModel) {
 
 @Composable
 fun ConnectionScreen(vm: MainViewModel) {
-    Page { ConnectionCard(vm) }
+    Page {
+        ConnectionCard(vm)
+        XiaomiSwitch()
+    }
 }
 
-/** The three things that must be in place, each with one button. Everything is done on this phone. */
+/** The three things that must be in place, each with one button. Everything is done on this phone. One row when they are. */
 @Composable
 fun SetupCard(vm: MainViewModel) {
     val ready by vm.shellReady.collectAsStateWithLifecycle()
@@ -156,22 +154,23 @@ fun SetupCard(vm: MainViewModel) {
     val adb by vm.adbState.collectAsStateWithLifecycle()
     val agent by vm.agent.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
-    val allDone = ready && hasKey && control
 
-    // HyperOS/MIUI has its own switch for opening pages from the background.
-    val miui = remember { Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", ctx.packageName) }
-    val xiaomi = remember { ctx.packageManager.resolveActivity(miui, 0) != null }
-
-    Section(stringResource(if (allDone) R.string.setup_done else R.string.setup_title)) {
-        Stop(stringResource(R.string.setup_key), if (hasKey) null else stringResource(R.string.setup_key_info), hasKey, first = true) {
+    if (ready && hasKey && control) {
+        Group(modifier = Modifier.padding(top = 14.dp)) {
+            LineRow(stringResource(R.string.setup_done), stringResource(R.string.setup_done_info), symbol = Symbol.SHIELD, color = look.good) { vm.go(Screen.CONNECTION) }
+        }
+        return AgentError(vm)
+    }
+    Group(stringResource(R.string.setup_title)) {
+        Step(1, stringResource(R.string.setup_key), if (hasKey) null else stringResource(R.string.setup_key_info), hasKey) {
             if (!hasKey) Buttons {
                 MainButton(stringResource(R.string.setup_key_enter), { vm.go(Screen.SETTINGS) })
                 SideButton(stringResource(R.string.setup_key_get), {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.claude.com/settings/keys"))) }
-                })
+                }, symbol = Symbol.OPEN)
             }
         }
-        Stop(stringResource(R.string.setup_control), if (control) null else stringResource(R.string.setup_control_info), control) {
+        Step(2, stringResource(R.string.setup_control), if (control) null else stringResource(R.string.setup_control_info), control) {
             if (!control) Buttons {
                 // Only the first step that remains has the filled button.
                 if (ready) StepButton(hasKey, stringResource(R.string.setup_control_direct), onClick = { vm.planEnableControl() })
@@ -184,22 +183,29 @@ fun SetupCard(vm: MainViewModel) {
                     }
                 })
             }
-            if (xiaomi) {
-                SmallText(stringResource(R.string.setup_xiaomi_info), Modifier.padding(top = 8.dp))
-                Buttons { SideButton(stringResource(R.string.setup_xiaomi), { runCatching { ctx.startActivity(miui) } }) }
-            }
+            XiaomiSwitch()
         }
-        Stop(stringResource(R.string.setup_connection), if (ready) null else stringResource(R.string.setup_connection_info), ready, last = true) {
+        Step(3, stringResource(R.string.setup_connection), if (ready) null else stringResource(R.string.setup_connection_info), ready) {
             if (!ready) Buttons {
                 StepButton(
                     hasKey && control, stringResource(R.string.setup_connection_claude),
                     hasKey && control && !agent.running && adb != AdbState.SEARCHING && adb != AdbState.CONNECTING,
                 ) { vm.connectWithClaude() }
                 SideButton(stringResource(R.string.setup_connection_self), { vm.go(Screen.CONNECTION) })
-            } else LinkButton(stringResource(R.string.setup_connection_details), { vm.go(Screen.CONNECTION) }, Modifier.offset(x = (-10).dp))
+            } else Buttons { SideButton(stringResource(R.string.setup_connection_details), { vm.go(Screen.CONNECTION) }) }
         }
-        AgentError(vm)
     }
+    AgentError(vm)
+}
+
+/** HyperOS and MIUI have their own switch for opening pages from the background. Shown only on phones that have it. */
+@Composable
+private fun XiaomiSwitch() {
+    val ctx = LocalContext.current
+    val miui = remember { Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", ctx.packageName) }
+    if (!remember { ctx.packageManager.resolveActivity(miui, 0) != null }) return
+    SmallText(stringResource(R.string.setup_xiaomi_info), Modifier.padding(top = 10.dp))
+    Buttons { SideButton(stringResource(R.string.setup_xiaomi), { runCatching { ctx.startActivity(miui) } }) }
 }
 
 /** Filled when it is this step's turn. */
@@ -222,56 +228,60 @@ fun AgentError(vm: MainViewModel) {
     err?.let { WarningText(errorText(it)) }
 }
 
-/** One button that lets the AI do the whole job inside the fixed rules. */
+/** What the autopilot is doing right now. */
 @Composable
-fun AutopilotCard(vm: MainViewModel) {
+fun AutopilotProgress(vm: MainViewModel) {
+    val auto by vm.auto.collectAsStateWithLifecycle()
+    val agent by vm.agent.collectAsStateWithLifecycle()
+    val research by vm.research.collectAsStateWithLifecycle()
+    val model by vm.model.collectAsStateWithLifecycle()
+    val stage = when (auto.stage) {
+        AutoStage.CONNECT -> stringResource(R.string.auto_stage_connect) + " " + agent.status
+        AutoStage.SCAN -> stringResource(R.string.auto_stage_scan)
+        AutoStage.RESEARCH -> stringResource(R.string.auto_stage_research, research.batchesDone, research.batchesTotal) + "  " +
+            String.format(Locale.US, "$%.2f", research.usage.costUsd(model))
+        AutoStage.CONTROL -> stringResource(R.string.auto_stage_control) + " " + agent.status
+        else -> stringResource(R.string.auto_stage_clean, auto.planned)
+    }
+    Sign(stringResource(R.string.auto_title), symbol = Symbol.SPARKLES) {
+        SignProgress(if (auto.stage == AutoStage.RESEARCH && research.batchesTotal > 0) research.batchesDone / research.batchesTotal.toFloat() else null)
+        BodyText(stage)
+        Buttons { SideButton(stringResource(R.string.cancel), { vm.cancelAutopilot() }, enabled = auto.stage != AutoStage.CLEAN) }
+    }
+}
+
+/** One button that lets the AI do the whole job inside the fixed rules. Stands on the sign on the start page. */
+@Composable
+fun Autopilot(vm: MainViewModel) {
     val ready by vm.shellReady.collectAsStateWithLifecycle()
     val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
     val controlOn by vm.controlOn.collectAsStateWithLifecycle()
     val auto by vm.auto.collectAsStateWithLifecycle()
     val agent by vm.agent.collectAsStateWithLifecycle()
-    val research by vm.research.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
     var optimize by rememberSaveable { mutableStateOf(true) }
     var control by rememberSaveable { mutableStateOf(true) }
     var confirm by rememberSaveable { mutableStateOf(false) }
 
-    if (auto.running) {
-        val stage = when (auto.stage) {
-            AutoStage.CONNECT -> stringResource(R.string.auto_stage_connect) + " " + agent.status
-            AutoStage.SCAN -> stringResource(R.string.auto_stage_scan)
-            AutoStage.RESEARCH -> stringResource(R.string.auto_stage_research, research.batchesDone, research.batchesTotal) + "  " +
-                String.format(Locale.US, "$%.2f", research.usage.costUsd(model))
-            AutoStage.CONTROL -> stringResource(R.string.auto_stage_control) + " " + agent.status
-            else -> stringResource(R.string.auto_stage_clean, auto.planned)
-        }
-        Sign(stringResource(R.string.auto_title), Modifier.padding(top = 8.dp)) {
-            SignProgress()
-            BodyText(stage)
-        }
-        Buttons { SideButton(stringResource(R.string.cancel), { vm.cancelAutopilot() }, enabled = auto.stage != AutoStage.CLEAN) }
-    } else Section(stringResource(R.string.auto_title)) {
-        BodyText(stringResource(R.string.auto_intro))
-        CheckRow(stringResource(R.string.auto_also_optimize), optimize, Modifier.padding(top = 8.dp)) { optimize = it }
-        CheckRow(stringResource(R.string.auto_also_control), control && controlOn, enabled = controlOn) { control = it }
-        // While something remains to be set up, that has the filled button.
-        val can = hasKey && !agent.running && (ready || (control && controlOn))
-        val wide = Modifier.fillMaxWidth().padding(top = 12.dp)
-        if (hasKey && controlOn && ready) MainButton(stringResource(R.string.auto_start), { confirm = true }, wide, can)
-        else SideButton(stringResource(R.string.auto_start), { confirm = true }, wide, can)
-        if (auto.stage == AutoStage.DONE) {
-            BodyText(stringResource(R.string.auto_done, auto.planned))
-            if (agent.finished) BodyText(agent.summary)
-        }
-        auto.error?.let { WarningText(errorText(it)) }
+    if (auto.stage == AutoStage.DONE) {
+        BodyText(stringResource(R.string.auto_done, auto.planned))
+        if (agent.finished && agent.summary.isNotBlank()) BodyText(agent.summary, color = look.muted)
     }
+    val wide = Modifier.fillMaxWidth().padding(top = 14.dp)
+    // While something remains to be set up, that has the filled button, and this one waits until it can be used.
+    if (hasKey && controlOn && ready) MainButton(stringResource(R.string.auto_start), { confirm = true }, wide, !agent.running, Symbol.SPARKLES)
+    else if (hasKey && (ready || controlOn)) SideButton(stringResource(R.string.auto_start), { confirm = true }, wide, !agent.running, Symbol.SPARKLES)
+    else BodyText(stringResource(R.string.auto_later), color = look.muted)
+    auto.error?.let { WarningText(errorText(it)) }
 
     if (confirm) AskDialog(
         stringResource(R.string.auto_confirm_title), stringResource(R.string.auto_confirm_yes),
-        onYes = { confirm = false; vm.startAutopilot(optimize, control && controlOn) }, onNo = { confirm = false },
+        onYes = { confirm = false; vm.startAutopilot(optimize, control && controlOn) }, onNo = { confirm = false }, symbol = Symbol.SPARKLES,
     ) {
         Text(stringResource(R.string.auto_confirm_text, String.format(Locale.US, "$%.2f", Usage.TYPICAL_BATCH.costUsd(model)), MainViewModel.BATCH_SIZE))
+        CheckRow(stringResource(R.string.auto_also_optimize), optimize, Modifier.padding(top = 12.dp)) { optimize = it }
+        if (controlOn) CheckRow(stringResource(R.string.auto_also_control), control) { control = it }
         if (control && controlOn) Text(stringResource(R.string.auto_confirm_control, String.format(Locale.US, "$%.2f", budget)), Modifier.padding(top = 12.dp))
     }
 }

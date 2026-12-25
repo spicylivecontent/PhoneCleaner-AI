@@ -1,10 +1,14 @@
 package com.phonecleaner.ai.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
@@ -33,7 +37,8 @@ fun ResearchScreen(vm: MainViewModel) {
 
     Page {
         if (s == null) {
-            BodyText(stringResource(R.string.research_need_scan))
+            Empty(Symbol.SCAN, stringResource(R.string.research_need_scan))
+            MainButton(stringResource(R.string.apps_next_scan), { vm.go(Screen.SCAN) }, Modifier.fillMaxWidth(), symbol = Symbol.SCAN)
             return@Page
         }
         val candidates = vm.researchCandidates(s)
@@ -43,7 +48,7 @@ fun ResearchScreen(vm: MainViewModel) {
         val batches = (todo + MainViewModel.BATCH_SIZE - 1) / MainViewModel.BATCH_SIZE
         val estimate = Usage.TYPICAL_BATCH.costUsd(model) * batches
 
-        BodyText(stringResource(R.string.research_intro))
+        Lead(stringResource(R.string.research_intro))
         Section(stringResource(R.string.research_plan)) {
             BodyText(stringResource(R.string.research_plan_fmt, locked, cached, todo, batches))
             BodyText(stringResource(R.string.research_model_fmt, model.title))
@@ -53,12 +58,11 @@ fun ResearchScreen(vm: MainViewModel) {
             WarningText(stringResource(R.string.research_need_key))
             Buttons { SideButton(stringResource(R.string.settings), { vm.go(Screen.SETTINGS) }) }
         }
-        Buttons {
-            MainButton(stringResource(if (cached > 0 && todo > 0) R.string.research_continue else R.string.research_start), { vm.startResearch() }, enabled = hasKey && !state.running && todo > 0)
-            SideButton(stringResource(R.string.cancel), { vm.cancelResearch() }, enabled = state.running)
-        }
+        val wide = Modifier.fillMaxWidth().padding(top = 16.dp)
+        if (state.running) SideButton(stringResource(R.string.cancel), { vm.cancelResearch() }, wide, symbol = Symbol.STOP)
+        else MainButton(stringResource(if (cached > 0 && todo > 0) R.string.research_continue else R.string.research_start), { vm.startResearch() }, wide, hasKey && todo > 0, Symbol.RESEARCH)
         if (state.running || state.batchesDone > 0 || state.error != null) {
-            Sign(stringResource(R.string.research_progress)) {
+            Sign(stringResource(R.string.research_progress), Modifier.padding(top = 8.dp), if (state.finished) Symbol.CHECK else Symbol.RESEARCH) {
                 if (state.batchesTotal > 0) SignProgress(state.batchesDone / state.batchesTotal.toFloat())
                 BodyText(stringResource(R.string.research_progress_fmt, state.batchesDone, state.batchesTotal, state.packagesDone))
                 BodyText(

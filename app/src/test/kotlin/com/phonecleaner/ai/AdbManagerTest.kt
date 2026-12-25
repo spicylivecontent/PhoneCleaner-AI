@@ -146,9 +146,9 @@ class AdbManagerTest {
         val failed = runCatching { AdbManager.exec("echo hi") }
         assertTrue(failed.isFailure)
         assertFalse(AdbManager.isReady)
-        // Nothing is listening on this port: a clear error state, no crash.
-        adbd.close()
-        assertFalse(AdbManager.connect(adbd.port))
+        // Nothing is listening on this port: a clear error state, no crash. Port 1 is never handed
+        // out, while the port just closed can be taken by a test running in another process.
+        assertFalse(AdbManager.connect(1))
         assertEquals(AdbState.ERROR, AdbManager.state.value)
     }
 }

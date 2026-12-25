@@ -41,6 +41,9 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
     val ask = MutableStateFlow<FileAsk?>(null)
     val message = MutableStateFlow<String?>(null)
 
+    /** What the last yes put in the trash, so that it can be taken back at once. */
+    val undo = MutableStateFlow<Set<String>>(emptySet())
+
     /** What Claude thinks about files it has been shown, by path. */
     val opinions = MutableStateFlow<Map<String, Opinion>>(emptyMap())
     private var job: Job? = null
@@ -74,6 +77,7 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
         if (!access.value) return
         found.value = 0
         message.value = null
+        undo.value = emptySet()
         run {
             report.value = kit.scan({ found.value = it }) { ensureActive() }
             selected.value = emptySet()
@@ -120,6 +124,12 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
     /** Ticks every copy except the one to keep. Only marks: throwing away is a separate step with its own question. */
     fun selectCopies(similar: Boolean = false) {
         selected.value = report.value?.let { if (similar) it.similar else it.duplicates }.orEmpty().flatMap { it.drop(1) }.map { it.path }.toSet()
+    }
+
+    /** Ticks all of these, or none when all are ticked already. */
+    fun selectAll(items: List<FileItem>) {
+        val paths = items.map { it.path }.toSet()
+        selected.value = if (selected.value.containsAll(paths)) selected.value - paths else selected.value + paths
     }
 
     fun selectNone() {
@@ -203,11 +213,13 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
                     }
                 }
                 is FileAsk.Trash -> {
+                    val before = kit.trashContents().map { it.id }.toSet()
                     val gone = kit.trash(what.items, report.value?.duplicates.orEmpty())
                     val paths = gone.map { it.path }.toSet()
                     forget(paths)
                     selected.value = selected.value - paths
                     announce(paths.toList())
+                    undo.value = kit.trashContents().map { it.id }.toSet() - before
                     message.value = app.getString(R.string.files_trashed, gone.size, what.items.size)
                     log(message.value + "\n" + gone.take(50).joinToString("\n") { it.path })
                 }
@@ -228,6 +240,7 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
                     selected.value = emptySet()
                 }
                 is FileAsk.Empty -> {
+                    undo.value = emptySet()
                     val n = kit.emptyTrash(what.entries.map { it.id }.toSet())
                     message.value = app.getString(R.string.files_emptied, n)
                     log(message.value.orEmpty())
@@ -241,11 +254,13 @@ class FileCenter(private val app: Application, private val scope: CoroutineScope
     fun restore(ids: Set<String>) = run {
         val back = kit.restore(ids)
         announce(back)
+        undo.value = undo.value - ids
         message.value = app.getString(R.string.files_restored, back.size)
         log(message.value.orEmpty())
         reload()
-        report.value = null
         selected.value = emptySet()
+        // What came back should be in the lists again.
+        if (report.value != null) report.value = kit.scan({ found.value = it }) { ensureActive() }
     }
 
     private fun forget(paths: Set<String>) {

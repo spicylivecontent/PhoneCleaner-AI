@@ -1,13 +1,19 @@
 package com.phonecleaner.ai.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -35,7 +41,7 @@ fun OptimizeScreen(vm: MainViewModel) {
     val active = changes.filter { !it.reverted && (it.kind == Ops.SETTING || it.kind == Ops.APPOP) }
 
     Page {
-        BodyText(stringResource(R.string.optimize_intro))
+        Lead(stringResource(R.string.optimize_intro))
         if (!shellReady) WarningText(stringResource(R.string.need_shizuku))
         Section(stringResource(R.string.optimize_choose)) {
             CheckRow(
@@ -54,21 +60,29 @@ fun OptimizeScreen(vm: MainViewModel) {
             ) { background = it }
             MainButton(
                 stringResource(R.string.optimize_review), { vm.planOptimize(animations, useDns, overlay, background) }, Modifier.fillMaxWidth().padding(top = 12.dp),
-                shellReady && (animations || useDns || overlay || background),
+                shellReady && (animations || useDns || overlay || background), Symbol.TUNE,
             )
         }
-        Section(stringResource(R.string.optimize_flagged, flagged.size)) {
-            if (flagged.isEmpty()) BodyText(stringResource(R.string.optimize_flagged_none))
-            flagged.take(60).forEach { BodyText("• ${it.label}  (${it.pkg})") }
-        }
-        Section(stringResource(R.string.optimize_active, active.size)) {
-            if (active.isEmpty()) BodyText("–")
-            active.take(30).forEach { BodyText("• " + changeTitle(it)) }
-            if (active.isNotEmpty()) {
-                Buttons {
-                    SideButton(stringResource(R.string.optimize_undo_all), { vm.planRevert(active) })
-                    SideButton(stringResource(R.string.step_restore), { vm.go(Screen.RESTORE) })
+        Group(modifier = Modifier.padding(top = 26.dp)) {
+            val title = stringResource(R.string.optimize_flagged, flagged.size)
+            if (flagged.isEmpty()) LineRow(title, stringResource(R.string.optimize_flagged_none), symbol = Symbol.SHIELD, color = look.good, arrow = false, enabled = false) { }
+            else MoreRow(title, symbol = Symbol.WARNING) {
+                flagged.take(60).forEach {
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                        AppIcon(it.pkg)
+                        Column(Modifier.weight(1f)) {
+                            Text(it.label, style = MaterialTheme.typography.titleMedium)
+                            RowText(it.pkg)
+                        }
+                    }
                 }
+            }
+        }
+        if (active.isNotEmpty()) Section(stringResource(R.string.optimize_active, active.size)) {
+            active.take(30).forEach { BodyText(changeTitle(it)) }
+            Buttons {
+                SideButton(stringResource(R.string.optimize_undo_all), { vm.planRevert(active) }, symbol = Symbol.UNDO)
+                SideButton(stringResource(R.string.step_restore), { vm.go(Screen.RESTORE) })
             }
         }
     }
