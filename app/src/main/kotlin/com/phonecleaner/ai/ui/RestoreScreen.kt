@@ -7,17 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.phonecleaner.ai.MainViewModel
@@ -40,35 +37,24 @@ fun RestoreScreen(vm: MainViewModel) {
     val active = changes.filter { !it.reverted }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.restore_intro))
-            Button(
-                onClick = { vm.planRevert(active) },
-                enabled = active.isNotEmpty(),
-                modifier = Modifier.padding(top = 12.dp),
-            ) { Text(stringResource(R.string.restore_all_fmt, active.size)) }
-        }
-        LazyColumn(Modifier.weight(1f)) {
+        BodyText(stringResource(R.string.restore_intro), Modifier.padding(horizontal = Measure.edge))
+        LazyColumn(Modifier.weight(1f).padding(top = 12.dp)) {
             items(active, key = { it.id }) { c ->
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(start = Measure.edge, end = 10.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(changeTitle(c))
-                        Text(
-                            c.target + " · " + formatTime(c.time),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Text(changeTitle(c), style = MaterialTheme.typography.titleMedium)
+                        CommandText(c.target + " · " + formatTime(c.time), color = look.muted)
                     }
-                    OutlinedButton(onClick = { vm.planRevert(listOf(c)) }) { Text(stringResource(R.string.restore_one)) }
+                    LinkButton(stringResource(R.string.restore_one), { vm.planRevert(listOf(c)) })
                 }
-                HorizontalDivider()
+                HorizontalDivider(Modifier.padding(horizontal = Measure.edge))
             }
-            if (active.isEmpty()) item { Text(stringResource(R.string.restore_empty), Modifier.padding(16.dp)) }
+            if (active.isEmpty()) item { Text(stringResource(R.string.restore_empty), Modifier.padding(horizontal = Measure.edge, vertical = 12.dp), style = MaterialTheme.typography.titleMedium) }
         }
+        Bottom { MainButton(stringResource(R.string.restore_all_fmt, active.size), { vm.planRevert(active) }, Modifier.fillMaxWidth(), active.isNotEmpty()) }
     }
 }
 
@@ -76,18 +62,14 @@ fun RestoreScreen(vm: MainViewModel) {
 fun LogScreen(vm: MainViewModel) {
     val logs by vm.logs.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize()) {
-        if (logs.isEmpty()) item { Text(stringResource(R.string.log_empty), Modifier.padding(16.dp)) }
+        if (logs.isEmpty()) item { Text(stringResource(R.string.log_empty), Modifier.padding(horizontal = Measure.edge, vertical = 12.dp), style = MaterialTheme.typography.titleMedium) }
         items(logs, key = { it.id }) { l ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text(
-                    formatTime(l.time) + if (l.ok) "" else "  ✗",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (l.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-                )
-                if (l.command != "#") Text("$ " + l.command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.fillMaxWidth().padding(horizontal = Measure.edge, vertical = 8.dp)) {
+                SmallText(formatTime(l.time) + if (l.ok) "" else "  ✗", color = if (l.ok) look.muted else look.warning)
+                if (l.command != "#") CommandText("$ " + l.command)
                 if (l.result.isNotBlank()) Text(l.result, style = MaterialTheme.typography.bodySmall, maxLines = 6)
             }
-            HorizontalDivider()
+            HorizontalDivider(Modifier.padding(horizontal = Measure.edge))
         }
     }
 }

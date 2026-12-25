@@ -1,25 +1,10 @@
 package com.phonecleaner.ai.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
@@ -46,10 +31,10 @@ fun ResearchScreen(vm: MainViewModel) {
         onDispose { view.keepScreenOn = false }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Page {
         if (s == null) {
-            Text(stringResource(R.string.research_need_scan))
-            return@Column
+            BodyText(stringResource(R.string.research_need_scan))
+            return@Page
         }
         val candidates = vm.researchCandidates(s)
         val locked = s.apps.count { it.installed && it.locked }
@@ -58,59 +43,42 @@ fun ResearchScreen(vm: MainViewModel) {
         val batches = (todo + MainViewModel.BATCH_SIZE - 1) / MainViewModel.BATCH_SIZE
         val estimate = Usage.TYPICAL_BATCH.costUsd(model) * batches
 
-        Text(stringResource(R.string.research_intro))
-        SectionCard(stringResource(R.string.research_plan)) {
+        BodyText(stringResource(R.string.research_intro))
+        Section(stringResource(R.string.research_plan)) {
             BodyText(stringResource(R.string.research_plan_fmt, locked, cached, todo, batches))
             BodyText(stringResource(R.string.research_model_fmt, model.title))
             BodyText(stringResource(R.string.research_estimate_fmt, usd(estimate * 0.5), usd(estimate * 2)))
         }
         if (!hasKey) {
-            Text(stringResource(R.string.research_need_key), color = MaterialTheme.colorScheme.error)
-            OutlinedButton(onClick = { vm.go(Screen.SETTINGS) }, modifier = Modifier.padding(top = 8.dp)) {
-                Text(stringResource(R.string.settings))
-            }
+            WarningText(stringResource(R.string.research_need_key))
+            Buttons { SideButton(stringResource(R.string.settings), { vm.go(Screen.SETTINGS) }) }
         }
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.startResearch() }, enabled = hasKey && !state.running && todo > 0) {
-                Text(stringResource(if (cached > 0 && todo > 0) R.string.research_continue else R.string.research_start))
-            }
-            OutlinedButton(onClick = { vm.cancelResearch() }, enabled = state.running) {
-                Text(stringResource(R.string.cancel))
-            }
+        Buttons {
+            MainButton(stringResource(if (cached > 0 && todo > 0) R.string.research_continue else R.string.research_start), { vm.startResearch() }, enabled = hasKey && !state.running && todo > 0)
+            SideButton(stringResource(R.string.cancel), { vm.cancelResearch() }, enabled = state.running)
         }
         if (state.running || state.batchesDone > 0 || state.error != null) {
-            SectionCard(stringResource(R.string.research_progress)) {
-                if (state.batchesTotal > 0) {
-                    LinearProgressIndicator(
-                        progress = { state.batchesDone / state.batchesTotal.toFloat() },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
-                }
-                BodyText(
-                    stringResource(
-                        R.string.research_progress_fmt,
-                        state.batchesDone, state.batchesTotal, state.packagesDone,
-                    )
-                )
+            Sign(stringResource(R.string.research_progress)) {
+                if (state.batchesTotal > 0) SignProgress(state.batchesDone / state.batchesTotal.toFloat())
+                BodyText(stringResource(R.string.research_progress_fmt, state.batchesDone, state.batchesTotal, state.packagesDone))
                 BodyText(
                     stringResource(
                         R.string.research_cost_fmt,
-                        usd(state.usage.costUsd(model)), state.usage.totalInput,
-                        state.usage.outputTokens, state.usage.searches,
+                        usd(state.usage.costUsd(model)), state.usage.totalInput, state.usage.outputTokens, state.usage.searches,
                     )
                 )
                 if (state.running) BodyText(stringResource(R.string.research_keep_open))
-                if (state.batchesFailed > 0) BodyText(stringResource(R.string.research_failed_fmt, state.batchesFailed))
                 if (state.finished) BodyText(stringResource(R.string.research_done))
-                state.error?.let {
-                    val msg = if (it == MainViewModel.KEY_UNREADABLE) stringResource(R.string.key_unreadable) else when (state.errorKind) {
-                        ClaudeException.Kind.BAD_KEY -> stringResource(R.string.research_err_key, it)
-                        ClaudeException.Kind.NETWORK -> stringResource(R.string.research_err_network, it)
-                        else -> stringResource(R.string.error_fmt, it)
-                    }
-                    Text(msg, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
-                    BodyText(stringResource(R.string.research_resume_hint))
+            }
+            if (state.batchesFailed > 0) WarningText(stringResource(R.string.research_failed_fmt, state.batchesFailed))
+            state.error?.let {
+                val msg = if (it == MainViewModel.KEY_UNREADABLE) stringResource(R.string.key_unreadable) else when (state.errorKind) {
+                    ClaudeException.Kind.BAD_KEY -> stringResource(R.string.research_err_key, it)
+                    ClaudeException.Kind.NETWORK -> stringResource(R.string.research_err_network, it)
+                    else -> stringResource(R.string.error_fmt, it)
                 }
+                WarningText(msg)
+                BodyText(stringResource(R.string.research_resume_hint))
             }
         }
         if (todo == 0 && candidates.isNotEmpty()) {

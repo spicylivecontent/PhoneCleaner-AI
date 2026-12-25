@@ -1,18 +1,7 @@
 package com.phonecleaner.ai.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,17 +30,14 @@ fun SpeedScreen(vm: MainViewModel) {
     var measure by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(ready, scan) { vm.loadSpeed() }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(stringResource(R.string.speed_intro))
+    Page {
+        BodyText(stringResource(R.string.speed_intro))
         val i = info
         if (i != null) {
-            SectionCard(
-                stringResource(if (i.problems.isEmpty()) R.string.speed_no_problems else R.string.speed_problems),
-                container = if (i.problems.isEmpty()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
-            ) {
+            Section(stringResource(if (i.problems.isEmpty()) R.string.speed_no_problems else R.string.speed_problems), warning = i.problems.isNotEmpty()) {
                 i.problems.forEach {
                     BodyText(
-                        "• " + when (it) {
+                        when (it) {
                             Problem.STORAGE_FULL -> stringResource(R.string.speed_storage_full)
                             Problem.STORAGE_LOW -> stringResource(R.string.speed_storage_low)
                             Problem.RAM_LOW -> stringResource(R.string.speed_ram_low)
@@ -61,41 +46,32 @@ fun SpeedScreen(vm: MainViewModel) {
                         }
                     )
                 }
-                BodyText(stringResource(R.string.speed_storage, formatBytes(i.freeStorage), formatBytes(i.totalStorage)))
-                BodyText(stringResource(R.string.speed_ram, formatBytes(i.freeRam), formatBytes(i.totalRam)))
+                SmallText(stringResource(R.string.speed_storage, formatBytes(i.freeStorage), formatBytes(i.totalStorage)), Modifier.padding(top = 6.dp))
+                SmallText(stringResource(R.string.speed_ram, formatBytes(i.freeRam), formatBytes(i.totalRam)))
             }
         }
         if (scan == null) {
-            BodyText(stringResource(R.string.speed_need_scan))
-            Button(onClick = { vm.go(Screen.SCAN) }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.step_scan)) }
+            BodyText(stringResource(R.string.speed_need_scan), Modifier.padding(top = 16.dp))
+            MainButton(stringResource(R.string.step_scan), { vm.go(Screen.SCAN) }, Modifier.fillMaxWidth().padding(top = 12.dp))
         } else {
             val plan = remember(scan) { vm.speedPlan() }
-            SectionCard(stringResource(R.string.speed_do)) {
+            Section(stringResource(R.string.speed_do)) {
                 BodyText("• " + stringResource(R.string.speed_do_cache))
                 BodyText("• " + stringResource(R.string.speed_do_compile, plan.count { it.kind == Ops.COMPILE }))
                 BodyText("• " + stringResource(R.string.speed_do_bucket, plan.count { it.kind == Ops.BUCKET }))
-                Row(
-                    Modifier.fillMaxWidth().toggleable(value = measure, onValueChange = { measure = it }).padding(top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = measure, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
-                    Text(stringResource(R.string.speed_measure))
-                }
-                if (!ready) Text(stringResource(R.string.need_shizuku), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
-                Button(
-                    onClick = { vm.planSpeed(measure) }, enabled = ready && !work.running && !auto.running,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                ) { Text(stringResource(R.string.speed_start)) }
+                CheckRow(stringResource(R.string.speed_measure), measure, Modifier.padding(top = 8.dp)) { measure = it }
+                if (!ready) WarningText(stringResource(R.string.need_shizuku))
+                MainButton(stringResource(R.string.speed_start), { vm.planSpeed(measure) }, Modifier.fillMaxWidth().padding(top = 12.dp), ready && !work.running && !auto.running)
             }
         }
-        if (!i?.memory.isNullOrEmpty()) SectionCard(stringResource(R.string.speed_memory)) {
-            i!!.memory.forEach { (name, bytes) -> BodyText("$name: ${formatBytes(bytes)}") }
-            BodyText(stringResource(R.string.speed_memory_note))
+        if (!i?.memory.isNullOrEmpty()) Section(stringResource(R.string.speed_memory)) {
+            i!!.memory.forEach { (name, bytes) -> ValueRow(name, formatBytes(bytes)) }
+            SmallText(stringResource(R.string.speed_memory_note), Modifier.padding(top = 8.dp))
         }
         val large = scan?.apps.orEmpty().filter { it.installed && !it.isSystem && it.storageBytes != null }.sortedByDescending { it.storageBytes }.take(8)
-        if (large.isNotEmpty()) SectionCard(stringResource(R.string.speed_large)) {
-            large.forEach { a -> BodyText("${a.label}: ${formatBytes(a.storageBytes!!)}" + (a.lastUsed?.let { " · " + stringResource(R.string.fact_last_used, it.take(10)) } ?: "")) }
+        if (large.isNotEmpty()) Section(stringResource(R.string.speed_large)) {
+            large.forEach { a -> ValueRow(a.label, formatBytes(a.storageBytes!!), a.lastUsed?.let { stringResource(R.string.fact_last_used, it.take(10)) }) }
         }
-        OutlinedButton(onClick = { vm.go(Screen.OPTIMIZE) }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.speed_more)) }
+        Buttons { SideButton(stringResource(R.string.speed_more), { vm.go(Screen.OPTIMIZE) }) }
     }
 }

@@ -1,13 +1,7 @@
 package com.phonecleaner.ai.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,30 +26,15 @@ fun ScanScreen(vm: MainViewModel) {
     val shellReady by vm.shellReady.collectAsStateWithLifecycle()
     val steps = stringArrayResource(R.array.scan_steps)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(stringResource(R.string.scan_intro))
-        if (!shellReady) {
-            Text(
-                stringResource(R.string.need_shizuku),
-                Modifier.padding(top = 8.dp),
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Button(
-            onClick = { vm.startScan() },
-            enabled = !scanning && shellReady,
-            modifier = Modifier.padding(top = 12.dp),
-        ) { Text(stringResource(if (scan == null) R.string.scan_start else R.string.scan_again)) }
-        if (scanning) {
-            LinearProgressIndicator(
-                progress = { (step + 1) / (steps.size + 1f) },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            )
-            Text(steps.getOrElse(step) { "" }, Modifier.padding(top = 4.dp))
-        }
-        error?.let {
-            Text(stringResource(R.string.error_fmt, it), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
-        }
+    Page {
+        BodyText(stringResource(R.string.scan_intro))
+        if (!shellReady) WarningText(stringResource(R.string.need_shizuku))
+        MainButton(
+            stringResource(if (scan == null) R.string.scan_start else R.string.scan_again), { vm.startScan() },
+            Modifier.fillMaxWidth().padding(top = 16.dp), !scanning && shellReady,
+        )
+        if (scanning) Sign(steps.getOrElse(step) { "" }) { SignProgress((step + 1) / (steps.size + 1f)) }
+        error?.let { WarningText(stringResource(R.string.error_fmt, it)) }
         scan?.let { if (!scanning) ScanSummary(it) }
     }
 }
@@ -66,10 +45,10 @@ private fun ScanSummary(s: ScanResult) {
     val user = apps.filter { !it.isSystem }
     val unlocked = apps.filter { !it.locked }
 
-    SectionCard(stringResource(R.string.scan_device)) {
+    Section(stringResource(R.string.scan_device)) {
         BodyText("${s.deviceModel}\n${s.osVersion} · Android ${s.androidVersion}\n${formatTime(s.time)}")
     }
-    SectionCard(stringResource(R.string.scan_summary)) {
+    Section(stringResource(R.string.scan_summary)) {
         BodyText(
             stringResource(
                 R.string.scan_summary_fmt,
@@ -80,11 +59,7 @@ private fun ScanSummary(s: ScanResult) {
     }
 
     val suspicious = apps.filter { it.suspicious }
-    SectionCard(
-        stringResource(R.string.scan_suspicious, suspicious.size),
-        container = if (suspicious.isEmpty()) MaterialTheme.colorScheme.surfaceContainer
-        else MaterialTheme.colorScheme.errorContainer,
-    ) {
+    Section(stringResource(R.string.scan_suspicious, suspicious.size), warning = suspicious.isNotEmpty()) {
         if (suspicious.isEmpty()) BodyText(stringResource(R.string.scan_suspicious_none))
         else {
             BodyText(stringResource(R.string.scan_suspicious_why))
@@ -98,32 +73,32 @@ private fun ScanSummary(s: ScanResult) {
     FlagCard(R.string.scan_no_icon, user.filter { !it.hasLauncherIcon })
 
     val topPerms = unlocked.filter { it.dangerousPerms.size >= 6 }.sortedByDescending { it.dangerousPerms.size }.take(10)
-    if (topPerms.isNotEmpty()) SectionCard(stringResource(R.string.scan_many_perms)) {
+    if (topPerms.isNotEmpty()) Section(stringResource(R.string.scan_many_perms)) {
         topPerms.forEach { BodyText("${it.label}: ${it.dangerousPerms.size}  (${it.dangerousPerms.take(6).joinToString { p -> p.lowercase() }}…)") }
     }
     val topStorage = apps.filter { it.storageBytes != null }.sortedByDescending { it.storageBytes }.take(8)
-    if (topStorage.isNotEmpty()) SectionCard(stringResource(R.string.scan_top_storage)) {
-        topStorage.forEach { BodyText("${it.label}: ${formatBytes(it.storageBytes!!)}") }
+    if (topStorage.isNotEmpty()) Section(stringResource(R.string.scan_top_storage)) {
+        topStorage.forEach { ValueRow(it.label, formatBytes(it.storageBytes!!)) }
     }
     val topBattery = apps.filter { (it.batteryMah ?: 0.0) > 0.0 }.distinctBy { it.uid }.sortedByDescending { it.batteryMah }.take(8)
-    if (topBattery.isNotEmpty()) SectionCard(stringResource(R.string.scan_top_battery)) {
-        topBattery.forEach { BodyText("${it.label}: ${String.format(Locale.US, "%.0f mAh", it.batteryMah)}") }
+    if (topBattery.isNotEmpty()) Section(stringResource(R.string.scan_top_battery)) {
+        topBattery.forEach { ValueRow(it.label, String.format(Locale.US, "%.0f mAh", it.batteryMah)) }
     }
     val topData = apps.filter { (it.dataBytes ?: 0L) > 0L }.distinctBy { it.uid }.sortedByDescending { it.dataBytes }.take(8)
-    if (topData.isNotEmpty()) SectionCard(stringResource(R.string.scan_top_data)) {
-        topData.forEach { BodyText("${it.label}: ${formatBytes(it.dataBytes!!)}") }
+    if (topData.isNotEmpty()) Section(stringResource(R.string.scan_top_data)) {
+        topData.forEach { ValueRow(it.label, formatBytes(it.dataBytes!!)) }
     }
-    SectionCard(stringResource(R.string.scan_settings)) {
-        s.settings.forEach { (k, v) -> BodyText("${k.substringAfter(' ')} = $v") }
+    Section(stringResource(R.string.scan_settings)) {
+        s.settings.forEach { (k, v) -> CommandText("${k.substringAfter(' ')} = $v", Modifier.padding(top = 4.dp)) }
     }
-    if (s.warnings.isNotEmpty()) SectionCard(stringResource(R.string.scan_warnings)) {
-        s.warnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+    if (s.warnings.isNotEmpty()) Section(stringResource(R.string.scan_warnings)) {
+        s.warnings.forEach { SmallText(it, Modifier.padding(top = 4.dp)) }
     }
 }
 
 @Composable
 private fun FlagCard(title: Int, apps: List<AppInfo>) {
-    SectionCard(stringResource(title, apps.size)) {
+    Section(stringResource(title, apps.size)) {
         if (apps.isEmpty()) BodyText("–") else AppLines(apps)
     }
 }
@@ -131,8 +106,8 @@ private fun FlagCard(title: Int, apps: List<AppInfo>) {
 @Composable
 private fun AppLines(apps: List<AppInfo>) {
     apps.take(40).forEach {
-        Text(it.label, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
-        Text(it.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(it.label, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium)
+        SmallText(it.pkg)
     }
     if (apps.size > 40) BodyText("+ ${apps.size - 40}")
 }

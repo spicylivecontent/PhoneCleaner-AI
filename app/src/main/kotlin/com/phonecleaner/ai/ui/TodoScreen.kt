@@ -2,19 +2,12 @@ package com.phonecleaner.ai.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,57 +41,42 @@ fun TodoScreen(vm: MainViewModel) {
     val selected = items.count { it.selected }
     val limit = String.format(Locale.US, "$%.2f", budget)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(stringResource(R.string.todo_intro))
-        if (!hasKey) Text(stringResource(R.string.research_need_key), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
-        if (!controlOn) Text(stringResource(R.string.err_control), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+    Page {
+        BodyText(stringResource(R.string.todo_intro))
+        if (!hasKey) WarningText(stringResource(R.string.research_need_key))
+        if (!controlOn) WarningText(stringResource(R.string.err_control))
         AgentError(vm)
         AgentProgress(vm)
 
-        OutlinedTextField(
-            input, { input = it.take(5000) }, label = { Text(stringResource(R.string.todo_hint)) },
-            minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        )
-        Button(
-            onClick = { vm.addTodo(input); input = "" },
-            enabled = input.isNotBlank() && items.size < Todo.MAX_ITEMS, modifier = Modifier.padding(top = 8.dp),
-        ) { Text(stringResource(R.string.todo_add)) }
+        Field(input, { input = it.take(5000) }, stringResource(R.string.todo_hint), Modifier.padding(top = 16.dp), singleLine = false, minLines = 2)
+        Buttons { SideButton(stringResource(R.string.todo_add), { vm.addTodo(input); input = "" }, enabled = input.isNotBlank() && items.size < Todo.MAX_ITEMS) }
 
-        SectionCard(stringResource(R.string.todo_title)) {
+        // The page already has this name at the top.
+        Column(Modifier.padding(top = 12.dp)) {
             if (items.isEmpty()) BodyText(stringResource(R.string.todo_empty))
             items.forEachIndexed { i, item -> TodoRow(vm, item, first = i == 0, locked = list.running) }
-            if (list.budgetHit) Text(
-                stringResource(R.string.todo_budget_hit), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error,
-            )
+            if (list.budgetHit) WarningText(stringResource(R.string.todo_budget_hit))
             if (list.total > 0) BodyText(stringResource(R.string.control_cost, String.format(Locale.US, "$%.2f", list.spentUsd)))
-            Button(
-                onClick = { confirm = true },
-                enabled = selected > 0 && hasKey && controlOn && !agent.running && !auto.running && !list.running,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            ) { Text(stringResource(R.string.todo_start, selected)) }
+            val wide = Modifier.fillMaxWidth().padding(top = 12.dp)
+            // While Claude works, the stop button is the filled one.
+            if (agent.running) SideButton(stringResource(R.string.todo_start, selected), {}, wide, false)
+            else MainButton(stringResource(R.string.todo_start, selected), { confirm = true }, wide, selected > 0 && hasKey && controlOn && !auto.running && !list.running)
         }
     }
 
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text(stringResource(R.string.todo_title)) },
-        text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                items.filter { it.selected }.forEachIndexed { i, it -> Text("${i + 1}. ${it.text}", Modifier.padding(bottom = 4.dp)) }
-                Text(stringResource(R.string.todo_confirm, limit), Modifier.padding(top = 8.dp))
-                if (!ready) Text(stringResource(R.string.control_not_undoable), Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = { Button(onClick = { confirm = false; vm.startList() }) { Text(stringResource(R.string.auto_confirm_yes)) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
-    )
+    if (confirm) AskDialog(stringResource(R.string.todo_title), stringResource(R.string.auto_confirm_yes), { confirm = false; vm.startList() }, { confirm = false }) {
+        items.filter { it.selected }.forEachIndexed { i, it -> Text("${i + 1}. ${it.text}", Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
+        Text(stringResource(R.string.todo_confirm, limit), Modifier.padding(top = 8.dp))
+        if (!ready) Text(stringResource(R.string.control_not_undoable), Modifier.padding(top = 8.dp))
+    }
 }
 
 @Composable
 private fun TodoRow(vm: MainViewModel, item: Todo, first: Boolean, locked: Boolean) {
     val up = stringResource(R.string.todo_up, item.text)
     val remove = stringResource(R.string.todo_remove, item.text)
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+    // The tick box brings its own room around it, so the row starts further out to line up with the text above.
+    Row(Modifier.fillMaxWidth().offset(x = (-12).dp).padding(top = 4.dp), verticalAlignment = Alignment.Top) {
         Checkbox(checked = item.selected, onCheckedChange = { vm.selectTodo(item.id, it) }, enabled = !locked)
         Column(Modifier.weight(1f).padding(top = 12.dp)) {
             Text(item.text)
@@ -109,13 +87,10 @@ private fun TodoRow(vm: MainViewModel, item: Todo, first: Boolean, locked: Boole
                 Todo.Status.PARTLY -> R.string.todo_partly
                 Todo.Status.FAILED -> R.string.todo_failed
             }
-            if (status != null) Text(
-                stringResource(status), style = MaterialTheme.typography.labelLarge,
-                color = if (item.status == Todo.Status.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
-            if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.bodySmall)
+            if (status != null) SmallText(stringResource(status), color = if (item.status == Todo.Status.FAILED) look.warning else look.line)
+            if (item.note.isNotBlank()) SmallText(item.note)
         }
-        if (!first) TextButton(onClick = { vm.moveTodoUp(item.id) }, enabled = !locked, modifier = Modifier.semantics { contentDescription = up }) { Text("↑") }
-        TextButton(onClick = { vm.removeTodo(item.id) }, enabled = !locked, modifier = Modifier.semantics { contentDescription = remove }) { Text("✕") }
+        if (!first) LinkButton("↑", { vm.moveTodoUp(item.id) }, Modifier.semantics { contentDescription = up }, !locked)
+        LinkButton("✕", { vm.removeTodo(item.id) }, Modifier.semantics { contentDescription = remove }, !locked)
     }
 }

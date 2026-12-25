@@ -6,6 +6,7 @@
     <string name="back">Tillbaka</string>
     <string name="refresh">Kontrollera igen</string>
     <string name="settings">Inställningar</string>
+    <string name="steps_title">Rensa bland apparna, steg för steg</string>
     <string name="step_scan">1. Skanna</string>
     <string name="step_research">2. AI-research</string>
     <string name="step_list">3. Granska listan</string>

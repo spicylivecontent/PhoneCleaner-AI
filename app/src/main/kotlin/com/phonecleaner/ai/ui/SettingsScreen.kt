@@ -1,18 +1,17 @@
 package com.phonecleaner.ai.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -44,26 +45,19 @@ fun SettingsScreen(vm: MainViewModel) {
     var keyInput by remember { mutableStateOf("") }
     var dnsInput by remember(dns) { mutableStateOf(dns) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        SectionCard(stringResource(R.string.settings_api_key)) {
+    Page {
+        Section(stringResource(R.string.settings_api_key)) {
             BodyText(stringResource(R.string.settings_api_key_info))
             BodyText(stringResource(if (hasKey) R.string.settings_key_saved else R.string.settings_key_missing))
-            OutlinedTextField(
-                value = keyInput,
-                onValueChange = { keyInput = it },
-                label = { Text("sk-ant-…") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            Field(
+                keyInput, { keyInput = it }, "sk-ant-…", Modifier.padding(top = 10.dp),
+                hide = PasswordVisualTransformation(), keyboard = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.saveApiKey(keyInput); keyInput = "" }, enabled = keyInput.isNotBlank()) {
-                    Text(stringResource(R.string.save))
-                }
+            Buttons {
+                MainButton(stringResource(R.string.save), { vm.saveApiKey(keyInput); keyInput = "" }, enabled = keyInput.isNotBlank())
                 if (hasKey) {
-                    OutlinedButton(onClick = { vm.testApiKey() }) { Text(stringResource(R.string.settings_test_key)) }
-                    OutlinedButton(onClick = { vm.saveApiKey("") }) { Text(stringResource(R.string.delete)) }
+                    SideButton(stringResource(R.string.settings_test_key), { vm.testApiKey() })
+                    SideButton(stringResource(R.string.delete), { vm.saveApiKey("") })
                 }
             }
             keyTest?.let {
@@ -75,71 +69,49 @@ fun SettingsScreen(vm: MainViewModel) {
         }
         ModelCard(stringResource(R.string.settings_model), stringResource(R.string.settings_model_info), model) { vm.setModel(it) }
         ModelCard(stringResource(R.string.settings_control_model), stringResource(R.string.settings_control_model_info), controlModel) { vm.setControlModel(it) }
-        SectionCard(stringResource(R.string.settings_learned)) {
+        Section(stringResource(R.string.settings_learned)) {
             BodyText(stringResource(R.string.settings_learned_info))
-            learned.forEach { Text("• $it", Modifier.padding(top = 4.dp), style = androidx.compose.material3.MaterialTheme.typography.bodySmall) }
-            OutlinedButton(onClick = { vm.forgetLearned() }, enabled = learned.isNotEmpty(), modifier = Modifier.padding(top = 8.dp)) {
-                Text(stringResource(R.string.settings_learned_clear))
-            }
+            learned.forEach { SmallText("• $it", Modifier.padding(top = 4.dp)) }
+            Buttons { SideButton(stringResource(R.string.settings_learned_clear), { vm.forgetLearned() }, enabled = learned.isNotEmpty()) }
         }
-        SectionCard(stringResource(R.string.settings_dns)) {
+        Section(stringResource(R.string.settings_dns)) {
             BodyText(stringResource(R.string.settings_dns_info))
-            OutlinedTextField(
-                value = dnsInput,
-                onValueChange = { dnsInput = it },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            Button(onClick = { vm.setDnsHost(dnsInput) }, modifier = Modifier.padding(top = 8.dp)) {
-                Text(stringResource(R.string.save))
-            }
+            Field(dnsInput, { dnsInput = it }, null, Modifier.padding(top = 10.dp))
+            Buttons { SideButton(stringResource(R.string.save), { vm.setDnsHost(dnsInput) }) }
         }
-        SectionCard(stringResource(R.string.settings_cache)) {
+        Section(stringResource(R.string.settings_cache)) {
             BodyText(stringResource(R.string.settings_cache_info))
-            OutlinedButton(onClick = { vm.clearAnalysisCache() }, modifier = Modifier.padding(top = 8.dp)) {
-                Text(stringResource(R.string.settings_cache_clear))
-            }
+            Buttons { SideButton(stringResource(R.string.settings_cache_clear), { vm.clearAnalysisCache() }) }
         }
-        SectionCard(stringResource(R.string.settings_budget)) {
+        Section(stringResource(R.string.settings_budget)) {
             BodyText(stringResource(R.string.settings_budget_info))
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1f, 2f, 5f, 10f).forEach { v ->
-                    val label = "$" + v.toInt()
-                    if (v == budget) Button(onClick = {}) { Text(label) }
-                    else OutlinedButton(onClick = { vm.setBudget(v) }) { Text(label) }
-                }
-            }
+            Choices(listOf(1f, 2f, 5f, 10f).map { "$" + it.toInt() to it }, budget) { vm.setBudget(it) }
         }
-        BodyText(stringResource(R.string.settings_language_info))
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            OutlinedButton(onClick = {
-                runCatching {
-                    ctx.startActivity(
-                        android.content.Intent(android.provider.Settings.ACTION_APP_LOCALE_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}"))
-                    )
-                }
-            }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.settings_language_button)) }
+        BodyText(stringResource(R.string.settings_language_info), Modifier.padding(top = 24.dp))
+        if (Build.VERSION.SDK_INT >= 33) {
+            val ctx = LocalContext.current
+            Buttons {
+                SideButton(stringResource(R.string.settings_language_button), {
+                    runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }
+                })
+            }
         }
     }
 }
 
 @Composable
 private fun ModelCard(title: String, info: String, chosen: ClaudeModel, onChoose: (ClaudeModel) -> Unit) {
-    SectionCard(title) {
+    Section(title) {
         BodyText(info)
         ClaudeModel.entries.forEach { m ->
             Row(
-                Modifier.fillMaxWidth().selectable(selected = m == chosen, onClick = { onChoose(m) }),
+                Modifier.fillMaxWidth().selectable(selected = m == chosen, role = Role.RadioButton, onClick = { onChoose(m) }).heightIn(min = Measure.row),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected = m == chosen, onClick = { onChoose(m) })
-                Column {
-                    Text(m.title)
-                    Text(
-                        String.format(Locale.US, "$%.2f / $%.2f per 1M tokens", m.inPrice, m.outPrice),
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                    )
+                RadioButton(selected = m == chosen, onClick = null, modifier = Modifier.padding(end = 14.dp))
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(m.title, style = MaterialTheme.typography.titleMedium)
+                    SmallText(String.format(Locale.US, "$%.2f / $%.2f per 1M tokens", m.inPrice, m.outPrice))
                 }
             }
         }

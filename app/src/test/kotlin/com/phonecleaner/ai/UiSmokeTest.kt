@@ -1,11 +1,14 @@
 package com.phonecleaner.ai
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
@@ -223,7 +226,11 @@ class UiSmokeTest {
 
         // Log screen shows what was run.
         rule.runOnUiThread { vm.go(Screen.LOG) }
-        waitFor("log") { rule.onAllNodesWithText("$ pm uninstall -k --user 0 com.miui.msa.global").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("log") { vm.logs.value.isNotEmpty() && rule.onAllNodesWithText(str(R.string.log_empty)).fetchSemanticsNodes().isEmpty() }
+        val ran = "$ pm uninstall -k --user 0 com.miui.msa.global"
+        // Only the rows on the screen exist, and the newest are at the top.
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(ran))
+        rule.onNodeWithText(ran).assertIsDisplayed()
 
         // Back to the start page.
         rule.activity.onBackPressedDispatcher.let { d -> rule.runOnUiThread { d.onBackPressed() } }

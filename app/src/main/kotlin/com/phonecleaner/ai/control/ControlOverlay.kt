@@ -1,7 +1,8 @@
 package com.phonecleaner.ai.control
 
 import android.accessibilityservice.AccessibilityService
-import android.graphics.Color
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -17,8 +18,13 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.phonecleaner.ai.R
+import com.phonecleaner.ai.ui.DarkLook
+import com.phonecleaner.ai.ui.LightLook
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -38,9 +44,34 @@ class ControlOverlay(private val service: AccessibilityService) {
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), service.resources.displayMetrics).toInt()
     private fun ui(block: () -> Unit) = if (Looper.myLooper() == Looper.getMainLooper()) block() else { main.post(block); Unit }
 
-    private fun background(color: Int, radius: Int) = GradientDrawable().apply {
+    // The same colours and font as the app's own screens.
+    private val look get() = if (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) DarkLook else LightLook
+    private val strong by lazy { service.resources.getFont(R.font.barlow_semibold) }
+    private val plain by lazy { service.resources.getFont(R.font.barlow_regular) }
+    private val heading by lazy { service.resources.getFont(R.font.barlow_narrow_semibold) }
+
+    private fun background(color: Int, radius: Int, edge: Int? = null) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
+        if (edge != null) setStroke(dp(2), edge)
+    }
+
+    /** Filled for the one main button, only an edge for the others. */
+    private fun button(label: String, fill: Color?, edge: Color, ink: Color, action: () -> Unit) = Button(service).apply {
+        text = label
+        isAllCaps = false
+        typeface = strong
+        textSize = 17f
+        letterSpacing = 0f
+        setTextColor(ink.toArgb())
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        stateListAnimator = null
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        background = background((fill ?: Color.Transparent).toArgb(), 10, edge.toArgb())
+        setOnClickListener { action() }
     }
 
     private fun params(width: Int, flags: Int, gravity: Int, y: Int) = WindowManager.LayoutParams(
@@ -52,25 +83,23 @@ class ControlOverlay(private val service: AccessibilityService) {
 
     fun showBar(text: String, onStop: () -> Unit) = ui {
         if (bar == null) {
+            // Always dark, whatever is behind it, with the stop button in the warning colour.
+            val c = DarkLook
             val label = TextView(service).apply {
-                setTextColor(Color.WHITE)
-                textSize = 13f
+                setTextColor(c.text.toArgb())
+                typeface = strong
+                textSize = 15f
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
-            val stop = Button(service).apply {
-                this.text = service.getString(R.string.control_stop)
-                setTextColor(Color.WHITE)
-                background = background(Color.rgb(0xB3, 0x26, 0x1E), 20)
-                setOnClickListener { onStop() }
-            }
+            val stop = button(service.getString(R.string.control_stop), c.warning, c.warning, c.onLine) { onStop() }
             val row = LinearLayout(service).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = background(Color.argb(235, 0x0B, 0x3D, 0x2E), 24)
+                background = background(c.ground.toArgb(), 14, c.line.toArgb())
                 setPadding(dp(16), dp(8), dp(8), dp(8))
                 addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
-                addView(stop, LinearLayout.LayoutParams(WRAP_CONTENT, dp(44)))
+                addView(stop, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             }
             val p = params(
                 service.resources.displayMetrics.widthPixels - dp(24),
@@ -130,27 +159,41 @@ class ControlOverlay(private val service: AccessibilityService) {
     }
 
     private fun sheet(title: String, body: String): LinearLayout = LinearLayout(service).apply {
+        val c = look
         orientation = LinearLayout.VERTICAL
-        background = background(Color.rgb(0xFB, 0xFD, 0xF9), 20)
-        setPadding(dp(20), dp(18), dp(20), dp(12))
+        background = background(c.field.toArgb(), 14, c.line.toArgb())
+        setPadding(dp(20), dp(18), dp(20), dp(16))
         elevation = dp(8).toFloat()
         addView(TextView(service).apply {
             text = title
-            textSize = 18f
-            setTextColor(Color.rgb(0x19, 0x1C, 0x1A))
+            typeface = heading
+            textSize = 22f
+            isAccessibilityHeading = true
+            setTextColor(c.text.toArgb())
         })
-        addView(TextView(service).apply {
-            text = body
-            textSize = 15f
-            setTextColor(Color.rgb(0x3F, 0x49, 0x43))
-            setPadding(0, dp(8), 0, dp(12))
-        })
+        // Long text scrolls, so the buttons below are always on the screen.
+        addView(ScrollView(service).apply {
+            addView(TextView(service).apply {
+                text = body
+                typeface = plain
+                textSize = 16f
+                setLineSpacing(0f, 1.15f)
+                setTextColor(c.text.toArgb())
+                setPadding(0, dp(8), 0, dp(16))
+            })
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
     }
 
+    /** The last button is the main one. */
     private fun buttonRow(vararg buttons: Pair<String, () -> Unit>) = LinearLayout(service).apply {
+        val c = look
         gravity = Gravity.END
-        buttons.forEach { (label, action) ->
-            addView(Button(service).apply { text = label; setOnClickListener { action() } })
+        buttons.forEachIndexed { i, (label, action) ->
+            val main = i == buttons.lastIndex
+            addView(
+                button(label, if (main) c.line else null, c.line, if (main) c.onLine else c.text, action),
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i > 0) marginStart = dp(10) },
+            )
         }
     }
 
@@ -194,7 +237,13 @@ class ControlOverlay(private val service: AccessibilityService) {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 Gravity.TOP, dp(32),
             )
-            val field = EditText(service).apply { visibility = View.GONE }
+            val field = EditText(service).apply {
+                visibility = View.GONE
+                typeface = plain
+                textSize = 16f
+                setTextColor(look.text.toArgb())
+                backgroundTintList = ColorStateList.valueOf(look.line.toArgb())
+            }
             view.addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             val buttons = ArrayList<Pair<String, () -> Unit>>()
             if (reply) buttons += service.getString(R.string.control_reply) to {

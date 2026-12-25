@@ -9,30 +9,23 @@ import android.util.Size
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,11 +34,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -55,13 +50,13 @@ import com.phonecleaner.ai.MainViewModel
 import com.phonecleaner.ai.R
 import com.phonecleaner.ai.files.Advice
 import com.phonecleaner.ai.files.FileAsk
-import com.phonecleaner.ai.files.Opinion
 import com.phonecleaner.ai.files.FileItem
 import com.phonecleaner.ai.files.FileKind
 import com.phonecleaner.ai.files.FileReport
+import com.phonecleaner.ai.files.Opinion
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 private enum class Pile(val title: Int) {
     DUPLICATES(R.string.pile_duplicates), SIMILAR(R.string.pile_similar), LARGE(R.string.pile_large), SCREENSHOTS(R.string.pile_screenshots), DOWNLOADS(R.string.pile_downloads), APKS(R.string.pile_apks),
@@ -105,85 +100,71 @@ fun FilesScreen(vm: MainViewModel) {
     val pile = pileName?.let { runCatching { Pile.valueOf(it) }.getOrNull() }
     if (pile != null && r != null) {
         BackHandler { pileName = null }
-        PileList(vm, pile, r, selected) { pileName = null }
+        PileList(vm, pile, r, selected)
         return
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(stringResource(R.string.files_intro))
+    Page {
+        BodyText(stringResource(R.string.files_intro))
         if (!access) {
-            SectionCard(stringResource(R.string.files_access_title)) {
+            Section(stringResource(R.string.files_access_title)) {
                 BodyText(stringResource(R.string.files_access_info))
-                Button(onClick = {
+                MainButton(stringResource(R.string.files_access_button), {
                     val own = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))
                     runCatching { ctx.startActivity(own) }.onFailure {
                         runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
                     }
-                }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.files_access_button)) }
+                }, Modifier.fillMaxWidth().padding(top = 12.dp))
             }
-            return@Column
+            return@Page
         }
-        if (busy) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
-            BodyText(stringResource(R.string.files_working, found))
-        } else Button(onClick = { f.scan() }, modifier = Modifier.padding(top = 12.dp)) {
-            Text(stringResource(if (r == null) R.string.files_scan else R.string.scan_again))
-        }
-        message?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary) }
+        if (busy) Sign(stringResource(R.string.files_working, found)) { SignProgress() }
+        else if (r == null) MainButton(stringResource(R.string.files_scan), { f.scan() }, Modifier.fillMaxWidth().padding(top = 16.dp))
+        else Buttons { SideButton(stringResource(R.string.scan_again), { f.scan() }) }
+        message?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall, color = look.line) }
 
         if (r != null) {
-            SectionCard(stringResource(R.string.files_clean)) {
+            Section(stringResource(R.string.files_clean)) {
                 if (r.duplicates.isNotEmpty()) BodyText(stringResource(R.string.files_duplicates_info, formatBytes(r.duplicateBytes)))
                 Pile.entries.forEach { p ->
                     val list = p.of(r)
-                    OutlinedButton(onClick = { pileName = p.name }, enabled = list.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                        Text(stringResource(p.title) + " · ${list.size} · " + formatBytes(list.sumOf { it.size }))
-                    }
+                    LineRow(stringResource(p.title), "${list.size} · " + formatBytes(list.sumOf { it.size }), enabled = list.isNotEmpty() && !busy) { pileName = p.name }
                 }
+                Buttons { SideButton(stringResource(R.string.files_find_similar), { f.findSimilar() }, enabled = !busy && r.of(FileKind.IMAGE).size > 1) }
             }
-            OutlinedButton(onClick = { f.findSimilar() }, enabled = !busy && r.of(FileKind.IMAGE).size > 1, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.files_find_similar))
-            }
-            SectionCard(stringResource(R.string.files_claude)) {
+            Section(stringResource(R.string.files_claude)) {
                 BodyText(stringResource(R.string.files_claude_info))
                 val docs = r.of(FileKind.DOCUMENT).filter { it.path.substringBeforeLast('/').substringAfterLast('/') in setOf("Download", "Documents", "0") }
-                OutlinedButton(onClick = { f.askAdvise(docs) }, enabled = !busy && hasKey && docs.isNotEmpty(), modifier = Modifier.padding(top = 8.dp)) {
-                    Text(stringResource(R.string.files_claude_docs, docs.size))
-                }
+                Buttons { SideButton(stringResource(R.string.files_claude_docs, docs.size), { f.askAdvise(docs) }, enabled = !busy && hasKey && docs.isNotEmpty()) }
             }
-            SectionCard(stringResource(R.string.files_sort)) {
+            Section(stringResource(R.string.files_sort)) {
                 BodyText(stringResource(R.string.files_sort_info))
-                Row(
-                    Modifier.fillMaxWidth().toggleable(value = camera, onValueChange = { camera = it }).padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = camera, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
-                    Text(stringResource(R.string.files_sort_camera))
-                }
-                Button(onClick = { f.askSort(camera) }, enabled = !busy, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.files_sort_button)) }
+                CheckRow(stringResource(R.string.files_sort_camera), camera, Modifier.padding(top = 8.dp)) { camera = it }
+                MainButton(stringResource(R.string.files_sort_button), { f.askSort(camera) }, Modifier.fillMaxWidth().padding(top = 12.dp), !busy)
             }
         }
-        if (sorted.isNotEmpty()) OutlinedButton(onClick = { f.askUndoSort() }, enabled = !busy, modifier = Modifier.padding(top = 8.dp)) {
-            Text(stringResource(R.string.files_undo_sort, sorted.size))
-        }
-        SectionCard(stringResource(R.string.files_trash, trash.size)) {
+        if (sorted.isNotEmpty()) Buttons { SideButton(stringResource(R.string.files_undo_sort, sorted.size), { f.askUndoSort() }, enabled = !busy) }
+        Section(stringResource(R.string.files_trash, trash.size)) {
             BodyText(if (trash.isEmpty()) stringResource(R.string.files_trash_empty) else stringResource(R.string.files_trash_info, formatBytes(trash.sumOf { it.size })))
             trash.sortedByDescending { it.time }.take(100).forEach { e ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${e.name} · ${formatBytes(e.size)}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { f.restore(setOf(e.id)) }, enabled = !busy) { Text(stringResource(R.string.restore_one)) }
+                    Column(Modifier.weight(1f)) {
+                        Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        SmallText(formatBytes(e.size))
+                    }
+                    LinkButton(stringResource(R.string.restore_one), { f.restore(setOf(e.id)) }, enabled = !busy)
                 }
             }
-            if (trash.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { f.restore(trash.map { it.id }.toSet()) }, enabled = !busy) { Text(stringResource(R.string.files_restore_all)) }
-                OutlinedButton(onClick = { f.askEmpty() }, enabled = !busy) { Text(stringResource(R.string.files_empty_trash)) }
+            if (trash.isNotEmpty()) Buttons {
+                SideButton(stringResource(R.string.files_restore_all), { f.restore(trash.map { it.id }.toSet()) }, enabled = !busy)
+                SideButton(stringResource(R.string.files_empty_trash), { f.askEmpty() }, enabled = !busy)
             }
         }
     }
 }
 
 @Composable
-private fun PileList(vm: MainViewModel, pile: Pile, r: FileReport, selected: Set<String>, back: () -> Unit) {
+private fun PileList(vm: MainViewModel, pile: Pile, r: FileReport, selected: Set<String>) {
     val f = vm.files
     val list = pile.of(r)
     // In the duplicates list: the copy the app suggests keeping.
@@ -199,29 +180,30 @@ private fun PileList(vm: MainViewModel, pile: Pile, r: FileReport, selected: Set
     val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
     val chosen = r.files.filter { it.path in selected }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = back) { Text("← " + stringResource(R.string.back)) }
-            Text(stringResource(pile.title), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            if (pile == Pile.DUPLICATES || pile == Pile.SIMILAR) TextButton(onClick = { f.selectCopies(similar = pile == Pile.SIMILAR) }) { Text(stringResource(R.string.files_select_copies)) }
-            if (selected.isNotEmpty()) TextButton(onClick = { f.selectNone() }) { Text(stringResource(R.string.files_select_none)) }
+        Column(Modifier.padding(horizontal = Measure.edge)) {
+            Text(stringResource(pile.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Buttons {
+                SideButton(stringResource(R.string.files_ask_claude), { f.askAdvise(list) }, enabled = !busy && hasKey)
+                if (pile == Pile.DUPLICATES || pile == Pile.SIMILAR) SideButton(stringResource(R.string.files_select_copies), { f.selectCopies(similar = pile == Pile.SIMILAR) })
+                if (list.any { opinions[it.path]?.advice == Advice.PROBABLY_TRASH }) SideButton(stringResource(R.string.files_select_advised), { f.selectAdvised(list) })
+                if (selected.isNotEmpty()) LinkButton(stringResource(R.string.files_select_none), { f.selectNone() })
+            }
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), trackColor = look.hairline)
+                SmallText(stringResource(R.string.files_working, found))
+            }
+            message?.let { SmallText(it, Modifier.padding(top = 6.dp), look.line) }
         }
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { f.askAdvise(list) }, enabled = !busy && hasKey) { Text(stringResource(R.string.files_ask_claude)) }
-            if (list.any { opinions[it.path]?.advice == Advice.PROBABLY_TRASH }) TextButton(onClick = { f.selectAdvised(list) }) { Text(stringResource(R.string.files_select_advised)) }
-        }
-        if (busy) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(stringResource(R.string.files_working, found), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-        }
-        message?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
             items(list, key = { it.path }) { item ->
                 FileRow(item, item.path in selected, keep = item.path in keep, opinion = opinions[item.path]) { f.toggle(item.path) }
-                HorizontalDivider()
+                HorizontalDivider(Modifier.padding(start = 56.dp, end = Measure.edge))
             }
         }
-        Button(onClick = { f.askTrash() }, enabled = chosen.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(stringResource(R.string.files_trash_selected, chosen.size, formatBytes(chosen.sumOf { it.size })))
+        Bottom {
+            MainButton(
+                stringResource(R.string.files_trash_selected, chosen.size, formatBytes(chosen.sumOf { it.size })), { f.askTrash() }, Modifier.fillMaxWidth(), chosen.isNotEmpty(),
+            )
         }
     }
 }
@@ -229,17 +211,14 @@ private fun PileList(vm: MainViewModel, pile: Pile, r: FileReport, selected: Set
 @Composable
 private fun FileRow(item: FileItem, checked: Boolean, keep: Boolean, opinion: Opinion?, onToggle: () -> Unit) {
     val ctx = LocalContext.current
-    Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = Measure.edge), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
         Row(Modifier.weight(1f).clickable { open(ctx, item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Thumb(item)
             Column(Modifier.padding(start = 10.dp)) {
-                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${formatBytes(item.size)} · ${formatTime(item.modified).take(10)} · ${item.path.substringBeforeLast('/').substringAfter("/0/")}",
-                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (opinion != null) Text(
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                SmallText("${formatBytes(item.size)} · ${formatDate(item.modified)} · ${item.path.substringBeforeLast('/').substringAfter("/0/")}")
+                if (opinion != null) SmallText(
                     "Claude: " + stringResource(
                         when (opinion.advice) {
                             Advice.KEEP -> R.string.advice_keep
@@ -247,9 +226,9 @@ private fun FileRow(item: FileItem, checked: Boolean, keep: Boolean, opinion: Op
                             Advice.UNSURE -> R.string.advice_unsure
                         }
                     ) + (if (opinion.reason.isBlank()) "" else " · " + opinion.reason),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+                    color = look.text,
                 )
-                if (keep) Text(stringResource(R.string.files_keep), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (keep) SmallText(stringResource(R.string.files_keep), color = look.line)
             }
         }
     }
@@ -268,7 +247,7 @@ private fun Thumb(item: FileItem) {
             }.getOrNull()
         }
     }
-    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(look.field), contentAlignment = Alignment.Center) {
         val p = picture
         if (p != null) Image(p.asImageBitmap(), null, Modifier.size(56.dp), contentScale = ContentScale.Crop)
         else Text(item.name.substringAfterLast('.', "?").uppercase().take(4), style = MaterialTheme.typography.labelMedium)
@@ -328,17 +307,9 @@ private fun FileQuestion(vm: MainViewModel) {
             yes = stringResource(R.string.files_yes_empty)
         }
     }
-    AlertDialog(
-        onDismissRequest = { f.no() },
-        title = { Text(title) },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text(body)
-                lines.take(200).forEach { Text("• $it", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
-                if (lines.size > 200) Text("+ ${lines.size - 200}")
-            }
-        },
-        confirmButton = { Button(onClick = { f.yes() }) { Text(yes) } },
-        dismissButton = { TextButton(onClick = { f.no() }) { Text(stringResource(R.string.cancel)) } },
-    )
+    AskDialog(title, yes, { f.yes() }, { f.no() }) {
+        Text(body)
+        lines.take(200).forEach { SmallText("• $it", Modifier.padding(top = 4.dp)) }
+        if (lines.size > 200) SmallText("+ ${lines.size - 200}")
+    }
 }

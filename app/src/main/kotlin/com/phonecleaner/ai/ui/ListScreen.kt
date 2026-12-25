@@ -3,7 +3,6 @@ package com.phonecleaner.ai.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,16 +12,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,44 +64,33 @@ fun ListScreen(vm: MainViewModel) {
     val grouped = filtered.groupBy { it.group }
 
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text(stringResource(R.string.list_search)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.list_selected_fmt, selected.size), Modifier.weight(1f))
-                TextButton(onClick = { vm.resetSelection() }) { Text(stringResource(R.string.list_reset)) }
-                TextButton(onClick = { vm.uncheckAll() }) { Text(stringResource(R.string.list_uncheck_all)) }
-            }
-        }
         LazyColumn(Modifier.weight(1f)) {
             for (g in Group.entries) {
                 val items = grouped[g].orEmpty()
                 val isCollapsed = g.name in collapsed && q.isEmpty()
                 item(key = "h-${g.name}") {
-                    Surface(
-                        color = if (g == Group.MALWARE && items.isNotEmpty()) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            collapsed = if (g.name in collapsed) collapsed - g.name else collapsed + g.name
-                        },
-                    ) {
-                        Text(
-                            (if (isCollapsed) "▸ " else "▾ ") + stringResource(groupTitle(g)) + "  (${items.size})",
-                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    Text(
+                        (if (isCollapsed) "▸ " else "▾ ") + stringResource(groupTitle(g)) + "  (${items.size})",
+                        Modifier.fillMaxWidth().clickable { collapsed = if (g.name in collapsed) collapsed - g.name else collapsed + g.name }
+                            .semantics { heading() }.padding(start = Measure.edge, end = Measure.edge, top = 18.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = if (g == Group.MALWARE && items.isNotEmpty()) look.warning else look.text,
+                    )
                 }
                 if (!isCollapsed) items(items, key = { it.app.pkg }) { row ->
                     AppRow(row, row.app.pkg in selected, onToggle = { vm.toggle(row.app.pkg, it) }, onClick = { detail = row })
-                    HorizontalDivider()
+                    HorizontalDivider(Modifier.padding(start = 56.dp, end = Measure.edge))
                 }
             }
+        }
+        // Searching and choosing sit at the bottom, where the thumb is.
+        Column(Modifier.padding(horizontal = Measure.edge)) {
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.list_selected_fmt, selected.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                LinkButton(stringResource(R.string.list_reset), { vm.resetSelection() })
+                LinkButton(stringResource(R.string.list_uncheck_all), { vm.uncheckAll() })
+            }
+            Field(query, { query = it }, stringResource(R.string.list_search))
         }
         ListBottomBar(vm, selected.size)
     }
@@ -117,28 +102,24 @@ fun ListScreen(vm: MainViewModel) {
 
 @Composable
 fun ListBottomBar(vm: MainViewModel, count: Int) {
-    Surface(tonalElevation = 3.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Button(onClick = { vm.planClean() }, enabled = count > 0, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.clean_button_fmt, count))
-            }
-            Text(stringResource(R.string.clean_button_hint), style = MaterialTheme.typography.bodySmall)
-        }
+    Bottom {
+        MainButton(stringResource(R.string.clean_button_fmt, count), { vm.planClean() }, Modifier.fillMaxWidth(), count > 0)
+        SmallText(stringResource(R.string.clean_button_hint), Modifier.padding(top = 4.dp))
     }
 }
 
 @Composable
 private fun AppRow(row: MainViewModel.Row, checked: Boolean, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(end = 16.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp, end = Measure.edge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked, onCheckedChange = onToggle, enabled = row.selectable)
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text(row.app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(row.app.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             Text(
                 row.app.pkg, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, color = look.muted,
             )
             val sub = row.analysis?.whatItDoes ?: when {
                 row.app.locked -> stringResource(lockText(row.app.lockReason))
@@ -165,10 +146,10 @@ private fun DetailSheet(row: MainViewModel.Row) {
     val app = row.app
     val a = row.analysis
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Measure.edge).padding(bottom = 32.dp)) {
         Text(app.label, style = MaterialTheme.typography.titleLarge)
-        Text(app.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(groupTitle(row.group)), Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+        SmallText(app.pkg)
+        Text(stringResource(groupTitle(row.group)), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, color = if (row.group == Group.MALWARE) look.warning else look.text)
         if (app.locked) BodyText(stringResource(lockText(app.lockReason)))
         if (a != null) {
             Label(R.string.detail_what); BodyText(a.whatItDoes)
@@ -218,7 +199,7 @@ private fun DetailSheet(row: MainViewModel.Row) {
                     Modifier.padding(top = 6.dp).clickable {
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     },
-                    color = MaterialTheme.colorScheme.primary,
+                    color = look.line,
                     textDecoration = TextDecoration.Underline,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -229,5 +210,5 @@ private fun DetailSheet(row: MainViewModel.Row) {
 
 @Composable
 private fun Label(id: Int) {
-    Text(stringResource(id), Modifier.padding(top = 14.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Text(stringResource(id), Modifier.padding(top = 14.dp), style = MaterialTheme.typography.labelLarge, color = look.line)
 }
