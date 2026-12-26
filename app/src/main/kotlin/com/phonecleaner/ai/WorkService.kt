@@ -63,22 +63,34 @@ class WorkService : Service() {
         val busy = MutableStateFlow(false)
         private const val LOCKED_ID = 44
 
+        private const val LIST_ID = 46
+
         /** Claude is waiting for the user to unlock the phone. */
-        fun alertLocked(context: Context, on: Boolean) {
+        fun alertLocked(context: Context, on: Boolean) = alert(context, on, LOCKED_ID, R.string.work_unlock, R.string.work_unlock_text)
+
+        /** The autopilot's list is waiting for a yes. */
+        fun alertList(context: Context, on: Boolean) = alert(context, on, LIST_ID, R.string.work_list, R.string.work_list_text)
+
+        private fun alert(context: Context, on: Boolean, id: Int, title: Int, text: Int) {
             val nm = context.getSystemService(NotificationManager::class.java)
             if (!on) {
-                nm.cancel(LOCKED_ID)
+                nm.cancel(id)
                 return
             }
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL + "_alert", context.getString(R.string.work_alerts), NotificationManager.IMPORTANCE_HIGH)
             )
+            val open = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
             nm.notify(
-                LOCKED_ID,
+                id,
                 NotificationCompat.Builder(context, CHANNEL + "_alert")
                     .setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle(context.getString(R.string.work_unlock))
-                    .setContentText(context.getString(R.string.work_unlock_text))
+                    .setContentTitle(context.getString(title))
+                    .setContentText(context.getString(text))
+                    .setContentIntent(open)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .build(),
             )

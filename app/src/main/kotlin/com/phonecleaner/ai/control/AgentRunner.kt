@@ -241,5 +241,8 @@ object AgentRunner {
         Guard.Reason.UNKNOWN_TARGET -> R.string.reason_unknown
         Guard.Reason.ADDRESS -> R.string.reason_address
         Guard.Reason.INJECTION -> R.string.reason_injection
+        Guard.Reason.LOGIN -> R.string.reason_login
+        Guard.Reason.SECURITY -> R.string.reason_security
+        Guard.Reason.RESET -> R.string.reason_reset_settings
     }
 }

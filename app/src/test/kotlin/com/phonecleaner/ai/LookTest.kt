@@ -97,6 +97,10 @@ class LookTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed(); vm.go(Screen.HOME); vm.planClean() }
         until { vm.pendingPlan.value != null }
         dialog("plan")
+        // The same plan as the autopilot shows it, with one app unticked.
+        rule.runOnUiThread { vm.auto.value = MainViewModel.AutoState(MainViewModel.AutoStage.APPROVE, planned = 4); vm.keepInPlan(vm.pendingPlan.value!!.first(), false) }
+        dialog("plan-autopilot")
+        rule.runOnUiThread { vm.auto.value = MainViewModel.AutoState(); vm.planLeftOut.value = emptySet() }
         rule.runOnUiThread { vm.cancelPlan(); vm.speedPlan(); vm.go(Screen.CONTROL) }
         rule.runOnUiThread { AgentRunner.state.value = AgentState(running = true, title = "Stäng av annonser", status = "Öppnar Inställningar", steps = listOf("Öppnar Inställningar", "Trycker på Integritet"), costUsd = 0.12) }
         page("control-running")

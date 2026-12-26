@@ -26,8 +26,22 @@ private fun planLabel(p: com.phonecleaner.ai.ops.Planned): String = when (p.kind
 fun PlanDialogs(vm: MainViewModel) {
     val plan by vm.pendingPlan.collectAsStateWithLifecycle()
     val work by vm.work.collectAsStateWithLifecycle()
+    val auto by vm.auto.collectAsStateWithLifecycle()
+    val left by vm.planLeftOut.collectAsStateWithLifecycle()
 
-    plan?.let { p ->
+    if (auto.stage == MainViewModel.AutoStage.APPROVE) plan?.let { p ->
+        val kept = p.filterNot { it in left }
+        val removals = kept.count { it.kind == Ops.UNINSTALL }
+        AskDialog(stringResource(R.string.auto_list_title), stringResource(if (kept.isEmpty()) R.string.auto_list_none else R.string.confirm_yes), { vm.confirmPlan() }, { vm.cancelPlan() }, onDismiss = {}, symbol = Symbol.LIST) {
+            Text(stringResource(R.string.auto_list_text))
+            if (removals > 0) Text(stringResource(R.string.confirm_removals_fmt, removals), Modifier.padding(top = 8.dp))
+            if (kept.size > removals) Text(stringResource(R.string.confirm_changes_fmt, kept.size - removals), Modifier.padding(top = 8.dp))
+            for ((heading, part) in listOf(R.string.auto_list_apps to p.filter { it.kind == Ops.UNINSTALL }, R.string.auto_list_changes to p.filter { it.kind != Ops.UNINSTALL })) if (part.isNotEmpty()) {
+                DialogHeading(stringResource(heading))
+                part.forEach { CheckRow(planLabel(it), it !in left, under = it.command) { on -> vm.keepInPlan(it, on) } }
+            }
+        }
+    } else plan?.let { p ->
         val removals = p.count { it.kind == Ops.UNINSTALL }
         AskDialog(stringResource(R.string.confirm_title), stringResource(R.string.confirm_yes), { vm.confirmPlan() }, { vm.cancelPlan() }, symbol = Symbol.LIST) {
             Text(stringResource(R.string.confirm_intro))

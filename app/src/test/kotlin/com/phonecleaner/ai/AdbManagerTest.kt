@@ -3,7 +3,15 @@ package com.phonecleaner.ai
 import com.phonecleaner.ai.adb.AdbManager
 import com.phonecleaner.ai.adb.AdbState
 import kotlinx.coroutines.runBlocking
+import android.app.Application
+import android.app.job.JobScheduler
+import android.provider.Settings
+import androidx.test.core.app.ApplicationProvider
+import com.phonecleaner.ai.adb.RestJob
 import org.junit.After
+import org.junit.Assert.assertNull
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -150,5 +158,44 @@ class AdbManagerTest {
         // out, while the port just closed can be taken by a test running in another process.
         assertFalse(AdbManager.connect(1))
         assertEquals(AdbState.ERROR, AdbManager.state.value)
+    }
+
+    private val app: Application = ApplicationProvider.getApplicationContext()
+    private fun wifi() = Settings.Global.getInt(app.contentResolver, "adb_wifi_enabled", 0)
+    private fun allowed(on: Boolean) = shadowOf(app).run { if (on) grantPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS) else denyPermissions(android.Manifest.permission.WRITE_SECURE_SETTINGS) }
+
+    @Test(timeout = 120_000) fun wirelessDebuggingIsSwitchedOffAfterUse() = runBlocking {
+        Settings.Global.putInt(app.contentResolver, Settings.Global.ADB_ENABLED, 1)
+        Settings.Global.putInt(app.contentResolver, "adb_wifi_enabled", 1)
+        allowed(true)
+        assertFalse("not ours to switch off", AdbManager.rest())
+        assertEquals(1, wifi())
+        assertTrue(AdbManager.connect(adbd.port))
+        assertFalse(AdbManager.resting)
+        allowed(false)
+        assertFalse("it could not be switched on again, so it is left", AdbManager.rest())
+        assertTrue(wifi() == 1 && AdbManager.isReady)
+        allowed(true)
+        com.phonecleaner.ai.adb.RestJob.rest(app)
+        assertEquals(0, wifi())
+        assertEquals("USB debugging was the user's own", 1, Settings.Global.getInt(app.contentResolver, Settings.Global.ADB_ENABLED, 0))
+        assertTrue(AdbManager.resting && !AdbManager.isReady)
+        assertEquals(AdbState.IDLE, AdbManager.state.value)
+        assertTrue(runCatching { AdbManager.exec("echo hi") }.isFailure)
+        assertEquals("once", false, AdbManager.rest())
+        assertTrue("back again", AdbManager.connect(adbd.port) && !AdbManager.resting)
+    }
+
+    @Test fun itHappensAFewMinutesAfterTheAppIsLeft() {
+        val jobs = app.getSystemService(JobScheduler::class.java)
+        val screen = Robolectric.buildActivity(android.app.Activity::class.java).create().start()
+        assertTrue(App.instance.visible)
+        assertNull(jobs.getPendingJob(RestJob.JOB_ID))
+        screen.stop()
+        val job = jobs.getPendingJob(RestJob.JOB_ID)!!
+        assertEquals(120_000, job.minLatencyMillis)
+        screen.restart().start()
+        assertNull("not while the app is showing", jobs.getPendingJob(RestJob.JOB_ID))
+        screen.stop().destroy()
     }
 }

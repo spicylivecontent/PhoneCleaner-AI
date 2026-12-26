@@ -30,8 +30,11 @@ class FakeScreens : PhoneControl {
     val switches = linkedMapOf("Få rekommendationer" to true, "Fabriksåterställning" to false, "Rensa data" to false)
     val done = ArrayList<String>()
     var onTap: (String) -> Unit = {}
+    /** Shown instead of the usual screens while set; called with how many times the screen has been read. */
+    var custom: ((Int) -> ScreenState?)? = null
+    private var seen = 0
 
-    override suspend fun observe() = ScreenState(
+    override suspend fun observe() = custom?.invoke(seen++) ?: ScreenState(
         pkg, "t", if (pkg == "com.miui.home") listOf(UiElement(1, pkg, "item", "Inställningar", Box(0, 0, 200, 200), true))
         else switches.entries.mapIndexed { i, (l, on) -> UiElement(i + 1, pkg, "switch", l, Box(0, i * 100, 720, i * 100 + 100), true, checked = on) },
         720, 1600,
@@ -237,14 +240,65 @@ class PhoneAgentTest {
             Turns.call("open_settings", "page" to "main"),
             Turns.call("change_setting", "namespace" to "global", "key" to "private_dns_specifier", "value" to "dns.ond-server.se"),
             Turns.call("change_setting", "namespace" to "global", "key" to "private_dns_specifier", "value" to "dns.adguard-dns.com"),
+            Turns.call("change_setting", "namespace" to "global", "key" to "window_animation_scale", "value" to "0.5"),
             Turns.call("type_text", "element" to 1, "text" to "proxy.ond-server.se"),
             Turns.call("type_text", "element" to 1, "text" to "reklam"),
             Turns.call("ask_user", "question" to "Vad är din PIN-kod?"),
             Turns.done(""),
         )
         agent(direct = { t, v -> phone.done += "$t=$v"; true }).run("x")
-        assertEquals(listOf("home", "settings main", "global private_dns_specifier=dns.adguard-dns.com", "type reklam"), phone.done)
-        assertTrue(asked.single().startsWith("ADDRESS"))
+        assertEquals("a server that is not known is not even asked about", listOf("home", "settings main", "global window_animation_scale=0.5", "type reklam"), phone.done)
+        assertEquals(listOf("SECURITY", "ADDRESS"), asked.map { it.substringBefore(' ') })
         assertEquals("only Done can be pressed, nothing written", listOf(false), questions.map { it.second })
+    }
+
+    @Test fun theDnsServerIsAskedAboutOnce() = runBlocking {
+        answer = true
+        enqueue(
+            Turns.call("change_setting", "namespace" to "global", "key" to "private_dns_specifier", "value" to "dns.adguard-dns.com"),
+            Turns.call("change_setting", "namespace" to "global", "key" to "private_dns_mode", "value" to "hostname"), Turns.done(""),
+        )
+        agent(direct = { t, v -> phone.done += "$t=$v"; true }).run("x")
+        assertEquals(listOf("SECURITY global private_dns_specifier = dns.adguard-dns.com"), asked)
+        assertEquals(listOf("home", "global private_dns_specifier=dns.adguard-dns.com", "global private_dns_mode=hostname"), phone.done)
+    }
+
+    private fun shows(pkg: String, vararg labels: String) = ScreenState(pkg, null, labels.mapIndexed { i, l -> UiElement(i + 1, pkg, "button", l, Box(0, i * 100, 720, i * 100 + 100), true) }, 720, 1600)
+
+    @Test fun aPriceIsShownInTheQuestion() = runBlocking {
+        phone.custom = { shows("com.google.android.gms", "Spelbutiken", "Totalt 499,00 kr", "Fortsätt") }
+        enqueue(Turns.call("tap", "element" to 3), Turns.done(""))
+        agent().run("x")
+        assertEquals(listOf("PAYMENT Trycka på \"Fortsätt\"\n\nTotalt 499,00 kr"), asked)
+        assertTrue("no yes, no tap", phone.done.none { it.startsWith("click") })
+    }
+
+    @Test fun theUserSignsInAndClaudeWaitsWithoutSeeing() = runBlocking {
+        answer = true
+        var bankId = 0
+        phone.onTap = { bankId = 4 }
+        phone.custom = { if (bankId > 0) { bankId--; shows("com.bankid.bus", "Hemlig kod 123456") } else if ("click Mobilt BankID" in phone.done) shows("com.android.chrome", "Välkommen") else shows("com.android.chrome", "Mobilt BankID") }
+        enqueue(Turns.call("tap", "element" to 1), Turns.done("Inloggad"))
+        agent().run("Logga in")
+        assertEquals("LOGIN Trycka på \"Mobilt BankID\"", asked.single())
+        assertEquals("the app is not left while the user identifies themselves", listOf("home", "click Mobilt BankID"), phone.done)
+        val b = bodies()
+        assertTrue(lastResult(b[1]).toString().contains("Välkommen"))
+        assertFalse(b.toString().contains("123456"))
+        assertTrue(logged.any { it.contains("legitimerar") })
+    }
+
+    @Test fun everyStepIsLogged() = runBlocking {
+        enqueue(
+            Turns.call("open_settings", "page" to "main"), Turns.call("look"), Turns.call("look", "screenshot" to true), Turns.call("scroll", "direction" to "down"),
+            Turns.call("press_key", "key" to "back"), Turns.call("press_key", "key" to "home"), Turns.call("find_app", "query" to "musik"), Turns.call("wait", "seconds" to 1),
+            Turns.call("ask_user", "question" to "Vilket tema?"), Turns.done(""),
+        )
+        agent().run("x")
+        assertEquals(
+            listOf("Öppna inställningar: main", "Läste skärmen", "Tittade på skärmen med bild", "Bläddrade nedåt", "Gick tillbaka", "Gick till hemskärmen", "Letade efter appen \"musik\"", "Väntade 1 s", "Frågade dig: \"Vilket tema?\""),
+            logged,
+        )
+        assertFalse("the answer is private", logged.any { it.contains("ja") && it.contains("svar") })
     }
 }

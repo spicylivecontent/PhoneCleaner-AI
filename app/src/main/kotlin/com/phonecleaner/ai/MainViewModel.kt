@@ -99,8 +99,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun connectAdb(port: Int? = null, quiet: Boolean = false) {
         if (adbJob?.isActive == true) return
         if (quiet && (ShellHub.isReady() || adbState.value == AdbState.NEEDS_PAIRING || agent.value.running)) return
-        // Wireless debugging is only switched on when the user asked to connect.
-        adbJob = viewModelScope.launch { AdbManager.connect(port, switchOn = !quiet) }
+        // Wireless debugging is only switched on when the user asked to connect, or when the app itself switched it off after the last time.
+        adbJob = viewModelScope.launch { AdbManager.connect(port, switchOn = !quiet || AdbManager.resting) }
     }
 
     fun pairAdb(port: Int, code: String) {
@@ -652,7 +652,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Autopilot: the AI does everything, inside the fixed rules ----
-    enum class AutoStage { IDLE, CONNECT, SCAN, RESEARCH, CLEAN, CONTROL, DONE, FAILED }
+    enum class AutoStage { IDLE, CONNECT, SCAN, RESEARCH, APPROVE, CLEAN, CONTROL, DONE, FAILED }
 
     data class AutoState(val stage: AutoStage = AutoStage.IDLE, val error: String? = null, val planned: Int = 0) {
         val running get() = stage != AutoStage.IDLE && stage != AutoStage.DONE && stage != AutoStage.FAILED
@@ -662,9 +662,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var autoJob: Job? = null
 
     /**
-     * One confirmation, then: connect if needed, scan, research, remove everything
-     * the rules allow (exactly what the review list would pre-tick), optimise, and
-     * with [control] let Claude go through the settings on the screen.
+     * Connects if needed, scans and researches. Then it shows everything it wants to
+     * remove and change (exactly what the review list would pre-tick) and waits: the
+     * user can untick, say yes or stop. After the yes it does that, and with [control]
+     * Claude goes through the settings on the screen.
      * It goes through the same guarded, logged and undoable operations as the manual steps.
      */
     fun startAutopilot(optimize: Boolean, control: Boolean = false) {
@@ -723,15 +724,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val plan = cleanPlan(remove) +
                     if (optimize) optimizePlan(animations = true, dns = true, overlay = true, background = true, skip = remove) + speedPlan(skip = remove) else emptyList()
                 var error: String? = null
+                var planned = 0
                 if (plan.isNotEmpty()) {
-                    auto.value = AutoState(AutoStage.CLEAN, planned = plan.size)
+                    dismissWork()
+                    planAgreed = false
+                    planLeftOut.value = emptySet()
+                    auto.value = AutoState(AutoStage.APPROVE, planned = plan.size)
+                    if (control) AgentRunner.showBar(getApplication<Application>().getString(R.string.auto_bar_approve))
+                    WorkService.alertList(getApplication(), true)
                     pendingPlan.value = plan
-                    confirmPlan()
-                    work.first { it.visible && !it.running }
-                    error = work.value.error
+                    try {
+                        pendingPlan.first { it == null }
+                    } finally {
+                        pendingPlan.value = null
+                        WorkService.alertList(getApplication(), false)
+                    }
+                    if (!planAgreed) {
+                        auto.value = AutoState()
+                        return@launch
+                    }
+                    planned = plan.size - planLeftOut.value.size
+                    if (planned > 0) {
+                        auto.value = AutoState(AutoStage.CLEAN, planned = planned)
+                        work.first { it.visible && !it.running }
+                        error = work.value.error
+                    }
                 }
                 if (control && AgentRunner.available) {
-                    auto.value = AutoState(AutoStage.CONTROL, planned = plan.size)
+                    auto.value = AutoState(AutoStage.CONTROL, planned = planned)
                     dismissWork()
                     // The user may be doing something else by now: warn before taking over the screen.
                     if (com.phonecleaner.ai.control.PhoneControlService.instance != null) for (left in 5 downTo 1) {
@@ -741,7 +761,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     launchTask(getApplication<Application>().getString(R.string.task_everything), AgentTasks.EVERYTHING, setup = false)?.join()
                     error = error ?: agent.value.error ?: controlError.value
                 }
-                auto.value = AutoState(AutoStage.DONE, error = error, planned = plan.size)
+                auto.value = AutoState(AutoStage.DONE, error = error, planned = planned)
             } catch (e: CancellationException) {
                 auto.value = AutoState()
                 throw e
@@ -757,8 +777,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         cancelResearch()
     }
 
+    /** What the user has unticked in the autopilot's list. */
+    val planLeftOut = MutableStateFlow<Set<Planned>>(emptySet())
+    private var planAgreed = false
+
+    fun keepInPlan(p: Planned, on: Boolean) {
+        planLeftOut.value = if (on) planLeftOut.value - p else planLeftOut.value + p
+    }
+
     fun cancelPlan() {
         timeStarts = false
+        planAgreed = false
         pendingPlan.value = null
     }
 
@@ -785,9 +814,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Runs the confirmed plan: backup file first, then each change, all logged. */
     fun confirmPlan() {
-        val plan = pendingPlan.value ?: return
+        val listed = pendingPlan.value ?: return
+        val plan = if (auto.value.stage == AutoStage.APPROVE) listed.filterNot { it in planLeftOut.value } else listed
+        planAgreed = true
         pendingPlan.value = null
-        if (work.value.running) return
+        if (work.value.running || plan.isEmpty()) return
         shellProblem()?.let {
             work.value = WorkState(visible = true, error = it)
             return

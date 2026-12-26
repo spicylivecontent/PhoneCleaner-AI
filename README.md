@@ -20,8 +20,11 @@ Appen har en tillgänglighetstjänst som låter Claude läsa skärmen och trycka
 
 - Bank-, id-, lösenords-, foto- och filappar, aviseringsfältet och appar du själv märkt som privata läses eller öppnas aldrig.
 - Fabriksåterställning, upplåsning av bootloader, köp och inmatning av lösenord och koder är spärrade.
-- Att radera, skicka, ringa, installera, ändra konton, ge behörigheter och starta om kräver ditt ja varje gång.
-- Varje steg loggas. Med anslutning jämförs systeminställningarna före och efter, så att ändringar kan ångras. Ändringar inne i appar kan inte ångras automatiskt.
+- Knappar som köper trycks aldrig. Kommer en fråga som bara går att bekräfta (till exempel "Fortsätt" med ett pris) frågar appen först och visar priset.
+- Att radera, skicka, vidarebefordra, kommentera, gilla, följa, blockera, ringa, installera, ändra konton, ge behörigheter, återställa inställningar och starta om kräver ditt ja varje gång. Det gör också allt som skyddar telefonen: Play Protect, Hitta min enhet, VPN, privat DNS, okända appar och appar som får styra telefonen.
+- Claude får trycka på "Logga in" efter ditt ja. Du legitimerar dig själv, och Claude väntar och ser inget av det.
+- Autopiloten visar en lista över det den vill ta bort och ändra. Du kan bocka ur, säga ja eller avbryta.
+- Varje steg loggas, även när Claude bara tittar, bläddrar eller väntar. Med anslutning jämförs systeminställningarna före och efter, så att ändringar kan ångras. Ändringar inne i appar kan inte ångras automatiskt.
 
 Reglerna känner igen svenska och engelska texter.
 
@@ -40,7 +43,7 @@ Text på skärmen, i filer, i appnamn och på webbsidor kan vara skriven för at
 
 ## Anslutning
 
-För att ta bort appar behövs shell-rättigheter (ingen root). Appen använder telefonens egen Trådlösa felsökning. Claude kan slå på den, och appen läser parkopplingskoden från skärmen och ansluter själv. [Shizuku](https://shizuku.rikka.app/) kan användas i stället om det redan är igång. API-nyckeln skrivs in i appen, krypteras med Android Keystore och finns aldrig i repot.
+För att ta bort appar behövs shell-rättigheter (ingen root). Appen använder telefonens egen Trådlösa felsökning. Claude kan slå på den, och appen läser parkopplingskoden från skärmen och ansluter själv. Några minuter efter att appen har lämnats stänger den av felsökningen igen, om den har fått rättigheten att slå på den nästa gång. Annars säger appen till att du kan stänga av den själv. [Shizuku](https://shizuku.rikka.app/) kan användas i stället om det redan är igång. API-nyckeln skrivs in i appen, krypteras med Android Keystore och finns aldrig i repot.
 
 ## Bygge och nedladdning
 

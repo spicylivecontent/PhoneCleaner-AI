@@ -224,7 +224,7 @@
     <string name="auto_stage_clean">Carrying out %1$d changes…</string>
     <string name="auto_done">Done: %1$d changes handled. See the log, or undo under “Restore”.</string>
     <string name="auto_confirm_title">Start autopilot?</string>
-    <string name="auto_confirm_text">The AI scans the phone, researches every app and then removes what it judges safe by itself. You do not have to approve each app.\n\nThese rules always apply:\n• Locked system parts are never touched.\n• Only apps judged “safe” are removed. Uncertain ones stay.\n• Apps you installed yourself stay, unless they are ads, trackers or suspected malware.\n• A backup file is saved first and every command is logged.\n• Removed apps and changed settings can be undone under “Restore”.\n• No root.\n\nIt costs API money: roughly %1$s per %2$d apps.</string>
+    <string name="auto_confirm_text">The AI scans the phone, researches every app and then shows a list of what it wants to remove and change. You can untick what you want to keep. Nothing is changed until you have said yes.\n\nThese rules always apply:\n• Locked system parts are never touched.\n• Only apps judged “safe” are removed. Uncertain ones stay.\n• Apps you installed yourself stay, unless they are ads, trackers or suspected malware.\n• A backup file is saved first and every command is logged.\n• Removed apps and changed settings can be undone under “Restore”.\n• No root.\n\nIt costs API money: roughly %1$s per %2$d apps.</string>
     <string name="auto_confirm_yes">Yes, start</string>
     <string name="control_service_label">PhoneCleaner AI: Claude operates the phone</string>
     <string name="control_service_summary">Lets Claude read the screen and tap for you</string>
@@ -243,9 +243,9 @@
     <string name="reason_own">This concerns PhoneCleaner AI itself.</string>
     <string name="reason_password">Claude never types passwords.</string>
     <string name="reason_reset">Factory reset and similar are never allowed.</string>
-    <string name="reason_payment">Purchases are never allowed.</string>
+    <string name="reason_payment">This may cost money. Read the price before you answer.</string>
     <string name="reason_delete">This may delete something.</string>
-    <string name="reason_send">This may send something or make a call.</string>
+    <string name="reason_send">This may send something, be seen by others or make a call.</string>
     <string name="reason_install">This installs something or allows installs.</string>
     <string name="reason_account">This concerns your accounts or screen lock.</string>
     <string name="reason_power">This restarts or turns off the phone.</string>
@@ -266,7 +266,7 @@
     <string name="control_run">Let Claude do it…</string>
     <string name="control_presets">Ready-made tasks</string>
     <string name="control_rules_title">Rules that always apply</string>
-    <string name="control_rules">• Banking, ID, password, photo and file apps are never read or opened, nor is the notification shade.\n• Factory reset, unlocking the bootloader and purchases are blocked.\n• Passwords and PINs are never typed.\n• Deleting, sending, calling, installing, account changes and restarts need your yes each time.\n• Every step is logged.\n\nThe rules recognise Swedish and English texts. On a phone in another language, watch while Claude works.</string>
+    <string name="control_rules">• Banking, ID, password, photo and file apps are never read or opened, nor is the notification shade.\n• Factory reset, unlocking the bootloader and buttons such as Buy and Pay are blocked.\n• Passwords and PINs are never typed. You use your ID app yourself.\n• These need your yes each time: signing in, continuing when a price is shown, deleting, resetting, sending, liking, commenting, blocking, calling, installing, giving an app new rights, changing accounts or security, and restarting.\n• Every step is logged.\n\nThe rules recognise Swedish and English texts. On a phone in another language, watch while Claude works.</string>
     <string name="control_steps">Steps (%1$d)</string>
     <string name="control_start_text">Claude will now operate the phone by itself. The text on the screen is sent to the Claude API while it works.\n\nLeave the phone unlocked and do not touch it, except to press Stop or answer a question.\n\nIt costs API money, at most about %1$s for this task.</string>
     <string name="task_everything">Fix all settings</string>
@@ -294,7 +294,7 @@
     <string name="auto_also_control">Let Claude tap through the settings too (ads, privacy, battery)</string>
     <string name="auto_stage_connect">Claude is connecting:</string>
     <string name="auto_stage_control">Claude is operating the phone:</string>
-    <string name="auto_confirm_control">At the end Claude operates the phone by itself and goes through the settings, for at most about %1$s more. Changes inside apps cannot be undone automatically, but are listed in the log. The text on the screen is then sent to the Claude API. It still asks you before deleting, sending, installing or changing accounts, and never opens banking, ID, password, photo or file apps. A stop button is always visible.</string>
+    <string name="auto_confirm_control">At the end Claude operates the phone by itself and goes through the settings, for at most about %1$s more. Changes inside apps cannot be undone automatically, but are listed in the log. The text on the screen is then sent to the Claude API. It still asks you before signing in, deleting, sending, installing or changing accounts and security, and never opens banking, ID, password, photo or file apps. A stop button is always visible.</string>
     <string name="work_channel">Working</string>
     <string name="work_notification">Working…</string>
     <string name="settings_budget">Cost limit per task</string>
@@ -495,4 +495,19 @@
     <string name="files_select_all">Tick all</string>
     <string name="files_choose">Tick what should go</string>
     <string name="files_open">Open %1$s</string>
+    <string name="reason_login">This signs you in or uses your ID. Afterwards Claude can read what the page shows.</string>
+    <string name="reason_security">This changes something that protects the phone, or lets an app see or steer more.</string>
+    <string name="reason_reset_settings">This resets settings and cannot be undone.</string>
+    <string name="auto_list_title">Is this list okay?</string>
+    <string name="auto_list_text">Nothing has been changed yet. Untick what you want to keep. A backup file is saved first, and everything can be undone under “Restore”.</string>
+    <string name="auto_list_apps">Apps to remove</string>
+    <string name="auto_list_changes">Settings to change</string>
+    <string name="auto_list_none">Keep everything</string>
+    <string name="auto_stage_approve">Waiting for your yes to the list.</string>
+    <string name="auto_bar_approve">The list is ready. Open PhoneCleaner AI and answer.</string>
+    <string name="work_list">Look through the list</string>
+    <string name="work_list_text">Nothing is removed until you have said yes.</string>
+    <string name="log_rested">Wireless debugging was switched off</string>
+    <string name="conn_rests">Wireless debugging is switched off a few minutes after you leave the app. It is switched on again the next time you open it.</string>
+    <string name="conn_rest_self">Switch off Wireless debugging in the phone\'s settings when you are done. The app has not been given the right to do it.</string>
 </resources>

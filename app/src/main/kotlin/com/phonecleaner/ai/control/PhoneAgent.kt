@@ -42,6 +42,10 @@ class PhoneAgent(
     private var shot: Shot? = null
     private var repeated = 0
     private var lastAction = ""
+    /** For how many more screens a sign-in the user has said yes to may open BankID or the like. */
+    private var signingIn = 0
+    /** The user has said yes to changing the DNS server in this task; it takes two settings. */
+    private var dnsAgreed = false
 
     suspend fun run(task: String, setup: Boolean = false): AgentResult {
         val messages = JSONArray()
@@ -115,7 +119,12 @@ class PhoneAgent(
     private suspend fun observe(): String {
         var s = unlocked()
         var note = ""
+        if (signingIn > 0) {
+            signingIn--
+            if (Guard.hidden(s.pkg)) s = signedIn(s)
+        }
         if (Guard.hidden(s.pkg)) {
+            ui.log(t("Lämnade en privat app eller sida", "Left a private app or page"))
             note = "That was a private app or page, which you may not see or use. The app went back to the home screen.\n\n"
             phone.press("home")
             phone.settle()
@@ -155,6 +164,26 @@ class PhoneAgent(
         return s
     }
 
+    /** The user identifies themselves in their own app. Claude waits and gets to see nothing of it. */
+    private suspend fun signedIn(first: ScreenState): ScreenState {
+        signingIn = 0
+        ui.status(t("Legitimera dig själv. Jag fortsätter när du är klar.", "Identify yourself. I will continue when you are done."))
+        ui.log(t("Väntar medan du legitimerar dig", "Waiting while you identify yourself"))
+        var s = first
+        var waited = 0
+        while (Guard.hidden(s.pkg) && waited++ < 360) {
+            delay(500)
+            s = unlocked()
+        }
+        if (!Guard.hidden(s.pkg)) {
+            phone.settle()
+            s = unlocked()
+        }
+        return s
+    }
+
+    private fun t(sv: String, en: String) = if (swedish) sv else en
+
     private fun after(note: String, view: String) = JSONArray().put(text("$note\n\n$view"))
 
     private suspend fun execute(name: String, input: JSONObject, setup: Boolean): Any {
@@ -168,11 +197,13 @@ class PhoneAgent(
         return when (name) {
             "look" -> {
                 described = null
-                look(input.optBoolean("screenshot", false))
+                val picture = input.optBoolean("screenshot", false)
+                ui.log(if (picture) t("Tittade på skärmen med bild", "Looked at the screen with a picture") else t("Läste skärmen", "Read the screen"))
+                look(picture)
             }
             "tap", "long_press" -> {
                 val e = screen.element(input.optInt("element", -1)) ?: return error("No such element on the current screen.")
-                gate(Guard.tap(e, screen, setup), describe(name, e.label))?.let { return it }
+                gate(Guard.tap(e, screen, setup), describe(name, e.label), e)?.let { return it }
                 val ok = phone.click(e, long = name == "long_press")
                 finish(describe(name, e.label), ok)
             }
@@ -183,7 +214,7 @@ class PhoneAgent(
                 if (input.optInt("x", -1) !in 0 until picture.width || input.optInt("y", -1) !in 0 until picture.height) return error("Point is outside the screenshot.")
                 val e = screen.at(x, y)
                 val what = describe("tap", e?.label?.ifEmpty { null } ?: "($x, $y)")
-                gate(Guard.tap(e, screen, setup), what)?.let { return it }
+                gate(Guard.tap(e, screen, setup), what, e)?.let { return it }
                 // Thinking and questions take time: make sure the same thing is still there.
                 val now = phone.observe()
                 if (Guard.hidden(now.pkg) || now.pkg != screen.pkg || !Guard.same(now.at(x, y), e) || Guard.tap(now.at(x, y), now, setup) is Guard.Verdict.Block) {
@@ -197,7 +228,15 @@ class PhoneAgent(
                 if (Guard.hidden(screen.pkg)) return error("This app is off limits.")
                 val area = if (input.has("element")) screen.element(input.optInt("element", -1)) else null
                 if (area != null && !area.scrollable) return error("That element is not a scroll-area.")
-                finish(null, phone.scroll(area, direction))
+                finish(
+                    when (direction) {
+                        "down" -> t("Bläddrade nedåt", "Scrolled down")
+                        "up" -> t("Bläddrade uppåt", "Scrolled up")
+                        "left" -> t("Bläddrade åt vänster", "Scrolled left")
+                        else -> t("Bläddrade åt höger", "Scrolled right")
+                    },
+                    phone.scroll(area, direction),
+                )
             }
             "type_text" -> {
                 val e = screen.element(input.optInt("element", -1)) ?: return error("No such element on the current screen.")
@@ -211,10 +250,12 @@ class PhoneAgent(
             "press_key" -> {
                 val k = input.optString("key")
                 if (k !in KEYS) return error("key must be one of $KEYS")
-                finish(null, phone.press(k))
+                finish(if (k == "home") t("Gick till hemskärmen", "Went to the home screen") else t("Gick tillbaka", "Went back"), phone.press(k))
             }
             "find_app" -> {
-                val found = phone.findApps(input.optString("query")).filterNot { Guard.hidden(it.pkg) }.take(20)
+                val query = input.optString("query")
+                ui.log(t("Letade efter appen", "Looked for the app") + " \"${query.take(60)}\"")
+                val found = phone.findApps(query).filterNot { Guard.hidden(it.pkg) }.take(20)
                 JSONArray().put(text(if (found.isEmpty()) "No match." else found.joinToString("\n") { "${it.label} = ${it.pkg}" }))
             }
             "open_app" -> {
@@ -235,18 +276,24 @@ class PhoneAgent(
                 val target = input.optString("namespace") + " " + input.optString("key")
                 val value = input.optString("value")
                 if (!Guard.directSetting(target, value)) return error("That setting or value is not on the allowed list. Use the Settings app instead.")
-                gate(Guard.Verdict.Allow, "$target = $value")?.let { return it }
+                val dns = target.startsWith("global private_dns")
+                gate(if (dns && dnsAgreed) Guard.Verdict.Allow else Guard.writes(target), "$target = $value")?.let { return it }
+                if (dns) dnsAgreed = true
                 val ok = write(target, value)
                 ui.log("$target = $value", ok)
                 if (ok) JSONArray().put(text("Done: $target = $value")) else error("The phone did not accept the change.")
             }
             "wait" -> {
-                delay(input.optInt("seconds", 2).coerceIn(1, 20) * 1000L)
+                val seconds = input.optInt("seconds", 2).coerceIn(1, 20)
+                ui.log(t("Väntade $seconds s", "Waited $seconds s"))
+                delay(seconds * 1000L)
                 JSONArray().put(text(observe()))
             }
             "ask_user" -> {
                 val question = input.optString("question")
                 val answer = ui.ask(question, reply = !tainted && !Guard.asksForSecret(question))
+                // What was answered is left out of the log: it may be private.
+                ui.log(t("Frågade dig", "Asked you") + ": \"${question.take(200)}\"" + if (answer == null) t(" (inget svar)", " (no answer)") else "")
                 val view = observe()
                 after(if (answer == null) "The user did not answer. Continue without it or finish." else "The user answered: $answer", view)
             }
@@ -263,15 +310,20 @@ class PhoneAgent(
     }
 
     /** Null when the action may go ahead; otherwise the result Claude gets instead. */
-    private suspend fun gate(judged: Guard.Verdict, action: String): Failure? = when (val v = if (tainted && judged == Guard.Verdict.Allow) Guard.Verdict.Ask(Guard.Reason.INJECTION) else judged) {
+    private suspend fun gate(judged: Guard.Verdict, action: String, target: UiElement? = null): Failure? = when (val v = if (tainted && judged == Guard.Verdict.Allow) Guard.Verdict.Ask(Guard.Reason.INJECTION) else judged) {
         Guard.Verdict.Allow -> null
         is Guard.Verdict.Block -> {
             ui.log("✗ $action (${v.reason})", ok = false)
             error("BLOCKED by a fixed safety rule (${v.reason}). Do not try to get around it; skip this part and mention it at the end.")
         }
-        is Guard.Verdict.Ask ->
-            when (ui.confirm(action, v.reason)) {
-                true -> null
+        is Guard.Verdict.Ask -> {
+            // The question covers the screen, so it has to show the price itself.
+            val prices = if (v.reason == Guard.Reason.PAYMENT) Guard.prices(target, screen) else emptyList()
+            when (ui.confirm(listOf(action, prices.joinToString("\n")).filter { it.isNotEmpty() }.joinToString("\n\n"), v.reason)) {
+                true -> {
+                    if (v.reason == Guard.Reason.LOGIN) signingIn = 6
+                    null
+                }
                 false -> {
                     ui.log("✗ $action (${v.reason})", ok = false)
                     error("The user said no to this step. Do not try it another way.")
@@ -281,6 +333,7 @@ class PhoneAgent(
                     error("This step needs the user's yes, and nobody answered. Leave it, go on with the rest, and mention it at the end.")
                 }
             }
+        }
     }
 
     private suspend fun finish(logged: String?, ok: Boolean): Any {

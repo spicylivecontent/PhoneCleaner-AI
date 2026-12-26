@@ -72,6 +72,7 @@ fun ConnectionCard(vm: MainViewModel) {
         }
         Sign(stringResource(if (adb == AdbState.READY) R.string.conn_ready_adb else R.string.conn_ready_shizuku), symbol = Symbol.PLUG, mood = Mood.GOOD) {
             BodyText(stringResource(R.string.shizuku_runs_as, who), color = look.muted)
+            if (adb == AdbState.READY) BodyText(stringResource(if (AdbManager.canSwitchOnWireless()) R.string.conn_rests else R.string.conn_rest_self), color = look.muted)
             Buttons { SideButton(stringResource(R.string.shizuku_test), { vm.testShell() }) }
             test?.let { CommandText(it, Modifier.padding(top = 12.dp)) }
         }
@@ -240,6 +241,7 @@ fun AutopilotProgress(vm: MainViewModel) {
         AutoStage.SCAN -> stringResource(R.string.auto_stage_scan)
         AutoStage.RESEARCH -> stringResource(R.string.auto_stage_research, research.batchesDone, research.batchesTotal) + "  " +
             String.format(Locale.US, "$%.2f", research.usage.costUsd(model))
+        AutoStage.APPROVE -> stringResource(R.string.auto_stage_approve)
         AutoStage.CONTROL -> stringResource(R.string.auto_stage_control) + " " + agent.status
         else -> stringResource(R.string.auto_stage_clean, auto.planned)
     }

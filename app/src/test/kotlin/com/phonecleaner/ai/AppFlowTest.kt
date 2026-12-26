@@ -324,7 +324,15 @@ class AppFlowTest {
             vm.apiKeyOverride = "sk-ant-test"
 
             vm.startAutopilot(optimize = true)
+            await("the list", 60_000) { vm.auto.value.stage == MainViewModel.AutoStage.APPROVE && vm.pendingPlan.value != null || vm.auto.value.stage == MainViewModel.AutoStage.FAILED }
+            assertEquals(vm.auto.value.error, MainViewModel.AutoStage.APPROVE, vm.auto.value.stage)
+            assertTrue("nothing happens before the yes", phone.pkgs.values.all { it.installed && it.enabled } && phone.settings["global window_animation_scale"] == "1.0")
+            assertEquals(setOf("com.miui.msa.global", "com.miui.analytics", "com.vendor.browser", "com.evil.cleaner"), vm.pendingPlan.value!!.filter { it.kind == Ops.UNINSTALL }.map { it.target }.toSet())
+            val nm = app.getSystemService(android.app.NotificationManager::class.java)
+            assertTrue("the user is called back", nm.activeNotifications.any { it.id == 46 })
+            vm.confirmPlan()
             await("autopilot", 60_000) { vm.auto.value.stage == MainViewModel.AutoStage.DONE || vm.auto.value.stage == MainViewModel.AutoStage.FAILED }
+            assertTrue(nm.activeNotifications.none { it.id == 46 })
             assertEquals(vm.auto.value.error, MainViewModel.AutoStage.DONE, vm.auto.value.stage)
             assertEquals(1, server.requestCount)
 
@@ -350,6 +358,52 @@ class AppFlowTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    /** Gets the autopilot as far as its list. The research is already done, so Claude is not asked. */
+    private fun autopilotList() {
+        scan(); research()
+        vm.apiKeyOverride = "sk-ant-test"
+        vm.startAutopilot(optimize = true)
+        await("the list", 60_000) { vm.auto.value.stage == MainViewModel.AutoStage.APPROVE && vm.pendingPlan.value != null }
+    }
+
+    @Test fun whatIsUntickedInTheAutopilotStays() {
+        autopilotList()
+        val plan = vm.pendingPlan.value!!
+        plan.filter { it.target == "com.vendor.browser" || it.target == "global private_dns_mode" || it.target == "global private_dns_specifier" }.forEach { vm.keepInPlan(it, false) }
+        vm.confirmPlan()
+        await("autopilot", 60_000) { !vm.auto.value.running }
+        assertEquals(MainViewModel.AutoStage.DONE, vm.auto.value.stage)
+        assertEquals(plan.size - 3, vm.auto.value.planned)
+        assertTrue(phone.pkgs.getValue("com.vendor.browser").installed)
+        assertFalse(phone.pkgs.getValue("com.evil.cleaner").installed)
+        assertEquals("opportunistic", phone.settings["global private_dns_mode"])
+    }
+
+    @Test fun aNoToTheAutopilotsListStopsEverything() {
+        autopilotList()
+        vm.cancelPlan()
+        await("stopped") { !vm.auto.value.running }
+        assertEquals(MainViewModel.AutoStage.IDLE, vm.auto.value.stage)
+        autopilotList2()
+        vm.cancelAutopilot()
+        await("cancelled") { !vm.auto.value.running }
+        assertNull("the list is gone too", vm.pendingPlan.value)
+        assertTrue(phone.pkgs.values.all { it.installed && it.enabled })
+        assertEquals("1.0", phone.settings["global window_animation_scale"])
+        // Everything unticked is a yes to nothing.
+        autopilotList2()
+        vm.pendingPlan.value!!.forEach { vm.keepInPlan(it, false) }
+        vm.confirmPlan()
+        await("done") { vm.auto.value.stage == MainViewModel.AutoStage.DONE }
+        assertEquals(0, vm.auto.value.planned)
+        assertTrue(phone.pkgs.values.all { it.installed && it.enabled })
+    }
+
+    private fun autopilotList2() {
+        vm.startAutopilot(optimize = true)
+        await("the list again", 60_000) { vm.auto.value.stage == MainViewModel.AutoStage.APPROVE && vm.pendingPlan.value != null }
     }
 
     @Test fun autopilotRefusesWithoutConnectionOrKey() {
@@ -379,6 +433,8 @@ class AppFlowTest {
             vm.apiBaseUrl = server.url("").toString().trimEnd('/')
             vm.apiKeyOverride = "sk-ant-test"
             vm.startAutopilot(optimize = false, control = true)
+            await("the list", 60_000) { vm.auto.value.stage == MainViewModel.AutoStage.APPROVE && vm.pendingPlan.value != null }
+            vm.confirmPlan()
             await("autopilot", 60_000) { !vm.auto.value.running }
             assertEquals(vm.auto.value.error, MainViewModel.AutoStage.DONE, vm.auto.value.stage)
             assertTrue(vm.agent.value.toString(), vm.agent.value.finished && vm.agent.value.success)

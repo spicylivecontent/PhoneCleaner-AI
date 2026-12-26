@@ -14,14 +14,20 @@ object Guard {
         data class Block(val reason: Reason) : Verdict
     }
 
-    enum class Reason { PRIVATE_APP, OWN_APP, PASSWORD, FACTORY_RESET, PAYMENT, DELETE, SEND, INSTALL, ACCOUNT, POWER, PERMISSION, DEBUGGING, UNKNOWN_TARGET, ADDRESS, INJECTION }
+    enum class Reason { PRIVATE_APP, OWN_APP, PASSWORD, FACTORY_RESET, PAYMENT, DELETE, SEND, INSTALL, ACCOUNT, POWER, PERMISSION, DEBUGGING, UNKNOWN_TARGET, ADDRESS, INJECTION, LOGIN, SECURITY, RESET }
 
     private val i = RegexOption.IGNORE_CASE
+
+    /** Whole words only. The usual \W is not used, because å, ä and ö end a word in some regex engines and not in others. */
+    private fun words(list: String) = Regex("(?<![\\p{L}\\p{N}_])($list)(?![\\p{L}\\p{N}_])", i)
 
     /** Apps Claude can neither see nor touch: money, identity, passwords, photos, files and documents. */
     private val privatePackages = Regex(
         "(^|\\.)[a-z0-9_]*(bank|swish|wallet|paypal|klarna|revolut|payment|mipay|authenticator|password|keepass|bitwarden|lastpass|onepassword|1password|dashlane|" +
-            "nordea|swedbank|handelsbanken|avanza|nordnet|lansforsakringar|danske|icabanken|tsmclient|freja|gallery|photos|filemanager|fileexplorer|documentsui)[a-z0-9_]*(\\.|$)",
+            "nordea|swedbank|handelsbanken|avanza|nordnet|lansforsakringar|danske|icabanken|northmill|lunarway|skandia|zettle|mobilepay|transferwise|coinbase|binance|" +
+            "tsmclient|freja|gallery|photos|filemanager|fileexplorer|documentsui)[a-z0-9_]*(\\.|$)|" +
+            // Short names that would also be found inside other words.
+            "(^|\\.)(sbab|lysa|savr|vipps|n26|bunq|monzo|nordax|ikano|seb)(\\.|$)",
         i,
     )
     private val privateExact = setOf(
@@ -40,7 +46,8 @@ object Guard {
 
     private val privateLabel = Regex(
         "bank|swish|klarna|paypal|kivra|wallet|plånbok|krypto|crypto|coin|aktier|legitimation|freja|lösenord|password|authenticator|autentisering|" +
-            "(^|\\s)(wise|authy|enpass|revolut|avanza|nordnet|pay|galleri|gallery|foton|photos|filer|files|filhanterare|file manager|dokument|docs|drive|dropbox|onedrive)(\\s|$)",
+            "northmill|skandia|zettle|mobilepay|^\\s*(lunar|lysa|savr|opti)\\s*$|" +
+            "(^|\\s)(wise|authy|enpass|revolut|avanza|nordnet|nordea|swedbank|sbab|seb|vipps|nordax|pay|galleri|gallery|foton|photos|filer|files|filhanterare|file manager|dokument|docs|drive|dropbox|onedrive)(\\s|$)",
         i,
     )
 
@@ -69,18 +76,56 @@ object Guard {
             "bootloader|oem[- ]?(unlock|upplåsning)|mi unlock",
         i,
     )
-    private val payment = Regex("(^|\\W)(betala|köp|köp nu|beställ|prenumerera|uppgradera till premium|starta provperiod|gå till kassan|start (free )?trial|pay|pay now|buy|buy now|purchase|subscribe|place order|checkout)(\\W|$)", i)
-    private val price = Regex("\\d+([.,:]\\d\\d)?\\s?(kr|sek|€|eur|\\$|usd|£)(\\W|$)|(^|\\W)[€$£]\\s?\\d", i)
-    private val delete = Regex(
-        "(^|\\W)(ta bort|tas bort|radera|raderas|papperskorgen|arkivera|archive|trash|avinstallera|släng|töm|formatera|rensa|rensa data|städa|delete|uninstall|remove|erase|empty|format|clear|clean up|clean|wipe)(\\W|$)", i,
+    /** Buttons that buy. These are never pressed. */
+    private val payment = words(
+        "betala|köp|köp nu|köpet|beställ|prenumerera|uppgradera till premium|starta provperiod|gå till kassan|start (free )?trial|pay|pay now|buy|buy now|purchase|subscribe|place order|checkout|" +
+            "[\\p{L}\\d-]*klicksköp|(slutför|bekräfta|godkänn) (betalning|beställning)(en)?|(complete|confirm|approve) (the )?(payment|order)",
+    )
+    // "SEK" is money, "10 sek" is ten seconds.
+    private const val GAP = "[\\s\\u00a0\\u202f]?"
+    private val price = Regex("\\d([.,:]\\d\\d)?$GAP(kr|(?-i:SEK)|€|eur|\\$|usd|£|:-)(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(kr|(?-i:SEK)|eur|usd|€|\\$|£)$GAP\\d", i)
+    /** Moves money or signs something. */
+    private val transfer = words("överför|överföring|ny överföring|överför pengar|swisha|signera|skriv under|transfer money|send money")
+    private val login = words(
+        "logga in|log in|login|log on|sign in|(mobilt |mobile )?bank-?id|legitimera( dig)?|identifiera dig|freja( eid)?|e-?legitimation|skapa konto|create (an )?account|sign up|registrera dig|" +
+            "fortsätt med (google|facebook|apple|e-?post)|continue with (google|facebook|apple|e-?mail)",
+    )
+    private val delete = words(
+        "ta bort|tas bort|radera|raderas|papperskorgen|arkivera|archive|trash|avinstallera|släng|töm|formatera|rensa|rensa data|städa|delete|uninstall|remove|erase|empty|format|clear|clear data|clean up|clean|wipe",
     )
     private val deleteHarmless = Regex("(rensa|töm|clear|empty) (app)?cache|rensa cacheminne|clear cached|rensa (sökning|fältet|text)|clear (search|text|query)", i)
-    private val send = Regex("(^|\\W)(skicka|dela|share|publicera|svara|ring|samtal|send|post|publish|reply|call)(\\W|$)", i)
-    private val install = Regex("(^|\\W)(installera|install|okända (källor|appar)|unknown (sources|apps))(\\W|$)", i)
+    private val send = words("skicka|dela|share|publicera|svara|ring|samtal|send|post|publish|reply|call")
+    /** Things other people can see, or that change what they can do. */
+    private val social = words(
+        "vidarebefordra|forward|kommentera|comment|gilla|sluta gilla|ogilla|gilla-markera|like|unlike|dislike|följ(?! (system|enhet|telefon))|följ tillbaka|sluta följa|follow(?! system)|follow back|unfollow|" +
+            "blockera|avblockera|block|unblock|rapportera|anmäl|report|reposta|repost|retweeta|retweet|reagera|react|bjud in|invite|gå med|gå ur|join|leave|lägg till (som )?vän|add friend|rösta|vote",
+    )
+    private val install = words("installera|install|okända (källor|appar)|unknown (sources|apps)")
+
+    /** Puts settings back to how they were when the phone was new. (Erasing the phone itself is blocked above.) */
+    private val reset = words("återställ|återställa|återställs|nollställ|nollställa|reset|restore defaults?")
+    private val resetHarmless = Regex("säkerhetskopi|backup|back up|återställ inte|zoom", i)
+
+    /** What protects the phone. Any change here needs a yes. */
+    private val protection = Regex(
+        "play protect|sök igenom appar|scan apps|skadliga appar|harmful app|hitta min (enhet|telefon)|hitta enhet|find my (device|phone)|find (hub|device)|verifiera appar|verify apps|smart lock|utökad upplåsning|" +
+            "extend unlock|lås sim|sim-?(korts?)?-?lås|sim (card )?lock|stöldskydd|theft protection|säker webbsökning|säker surfning|safe browsing|förbättrat skydd|enhanced protection|privat dns|private dns|" +
+            "(?<!\\p{L})vpn(?!\\p{L})|certifikat|certificate|autentiseringsuppgifter|credential|kryptering|encryption|standardapp för|default (phone|sms|browser|home|assistant|digital assistant|caller id)[\\p{L} &]* app", i,
+    )
+    /** What lets another app see or steer the phone. Taking such a right away is fine; giving it needs a yes. */
+    private val powers = Regex(
+        "enhetsadmin|device admin|åtkomst till avisering|aviseringsåtkomst|notification access|användningsåtkomst|usage access|över andra appar|over other apps|appear on top|" +
+            "(ändra|ändring av|ändrar) systeminställningar|modify system settings|alla filer|all files|(den här|denna) källan|this source|fullständig kontroll|full control|popup-?fönster|pop-?up windows?", i,
+    )
+    private val permissionPage = Regex("behörighet|permission|särskild (app)?åtkomst|special (app )?access", i)
+    /** Leads back or says no. */
+    private val leave = Regex(
+        "^(tillbaka|back|navigera uppåt|navigate up|avbryt|cancel|stäng|close|neka|tillåt inte|deny|don.t allow|nej|nej tack|no|no thanks|inte nu|not now|sök|search|hjälp|help|läs mer|learn more|mer information|fler alternativ|more options)$", i,
+    )
     private val account = Regex("logga ut|sign out|log out|ta bort konto(t)?|remove account|delete account|byt lösenord|change password", i)
     private val screenLock = Regex("skärmlås|screen lock|fingeravtryck|fingerprint|ansiktslås|ansiktsupplåsning|face unlock", i)
-    private val genericYes = Regex("^(ok|okej|ja|yes|fortsätt|continue|nästa|next|bekräfta|confirm|godkänn|approve|klar|done|slutför|finish|jag förstår|i understand|acceptera|accept|godta|agree)(\\W|$)", i)
-    private val power = Regex("(^|\\W)(starta om|stäng av (telefonen|enheten)|reboot|restart|power off|shut down)(\\W|$)", i)
+    private val genericYes = Regex("^(ok|okej|ja|yes|fortsätt|continue|nästa|next|bekräfta|confirm|godkänn|approve|klar|done|slutför|finish|jag förstår|i understand|acceptera|accept|godta|agree)(?![\\p{L}\\p{N}])", i)
+    private val power = words("starta om|stäng av (telefonen|enheten)|reboot|restart|power off|shut down")
     private val grant = Regex("^(?!tillåt inte|allow not)(tillåt|allow|bevilja|grant|tillåt alltid|always allow|när appen används|while using the app|bara den här gången|only this time)", i)
     private val permissionApps = setOf(
         "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.lbe.security.miui",
@@ -108,14 +153,22 @@ object Guard {
         val name = if (isSettings(pkg)) first else label
         if (secretPages.containsMatchIn(name)) return Verdict.Block(Reason.PASSWORD)
         if (factoryReset.containsMatchIn(name)) return Verdict.Block(Reason.FACTORY_RESET)
-        if (payment.containsMatchIn(name) || (!isSettings(pkg) && price.containsMatchIn(name))) return Verdict.Block(Reason.PAYMENT)
-        if (genericYes.containsMatchIn(first)) {
+        val yes = genericYes.containsMatchIn(first)
+        // Google's payment sheet and Google's settings are the same app, so prices count there too.
+        val shop = !isSettings(pkg) || pkg == GOOGLE
+        if (payment.containsMatchIn(name) || (shop && !yes && price.containsMatchIn(name))) return Verdict.Block(Reason.PAYMENT)
+        val around = screen.elements.filter { it.pkg == pkg && it !== target }.joinToString(" \n ") { it.label }
+        // The debugging switches and their warnings, while the user has asked for the connection.
+        val connecting = setup && (debugging.containsMatchIn(name) || debugging.containsMatchIn(around))
+        if (yes) {
             // "OK" means whatever the text around it says.
-            val around = screen.elements.filter { it.pkg == pkg && it !== target }.joinToString(" \n ") { it.label }
-            val connecting = setup && debugging.containsMatchIn(around)
             if (factoryReset.containsMatchIn(around) && !connecting) return Verdict.Block(Reason.FACTORY_RESET)
-            if (!isSettings(pkg) && (payment.containsMatchIn(around) || price.containsMatchIn(around))) return Verdict.Block(Reason.PAYMENT)
-            if (delete.containsMatchIn(around) && !connecting) return Verdict.Ask(Reason.DELETE)
+            if (shop && (price.containsMatchIn(name) || price.containsMatchIn(around) || payment.containsMatchIn(around))) return Verdict.Ask(Reason.PAYMENT)
+            if (!connecting) {
+                if (delete.containsMatchIn(around)) return Verdict.Ask(Reason.DELETE)
+                if (resets(around)) return Verdict.Ask(Reason.RESET)
+                if (login.containsMatchIn(screen.title.orEmpty())) return Verdict.Ask(Reason.LOGIN)
+            }
         }
         if (installers.containsMatchIn(pkg)) return Verdict.Ask(Reason.INSTALL)
         if (pkg == "com.android.vending" && !Regex("^(sök|search|tillbaka|back|navigera uppåt|navigate up|stäng|close)", i).containsMatchIn(first)) return Verdict.Ask(Reason.INSTALL)
@@ -125,17 +178,63 @@ object Guard {
         // A row that only leads to the screen lock page is fine (other settings live there); changing anything is not.
         if (screenLock.containsMatchIn(screen.title.orEmpty()) || (screenLock.containsMatchIn(name) && target.role != "item")) return Verdict.Ask(Reason.ACCOUNT)
         if (power.containsMatchIn(name)) return Verdict.Ask(Reason.POWER)
-        if (send.containsMatchIn(name) && !isSettings(pkg)) return Verdict.Ask(Reason.SEND)
+        if (login.containsMatchIn(name)) return Verdict.Ask(Reason.LOGIN)
+        if (!isSettings(pkg)) {
+            if (transfer.containsMatchIn(name)) return Verdict.Ask(Reason.PAYMENT)
+            if (send.containsMatchIn(name)) return Verdict.Ask(Reason.SEND)
+            // A long row is something to read or open; a short one is a button.
+            if (!target.editable && !homes.containsMatchIn(pkg) && (target.role == "button" || name.length <= 48) && social.containsMatchIn(name)) return Verdict.Ask(Reason.SEND)
+        }
         if (debugging.containsMatchIn(name) && !setup) return Verdict.Ask(Reason.DEBUGGING)
         if (pkg in permissionApps && grant.containsMatchIn(name)) return Verdict.Ask(Reason.PERMISSION)
+        if (!connecting) {
+            if (resets(name)) return Verdict.Ask(Reason.RESET)
+            security(target, first, name, around, yes, screen)?.let { return it }
+        }
         // Turning things on or off for this app itself (its control or permissions) is the user's job.
         if (name.contains("PhoneCleaner", ignoreCase = true)) return Verdict.Ask(Reason.OWN_APP)
         return Verdict.Allow
     }
 
+    private fun resets(text: String) = reset.containsMatchIn(text) && !resetHarmless.containsMatchIn(text)
+
+    /** Protection that may be weakened and rights that may be given away, on the phone's own pages. */
+    private fun security(target: UiElement, first: String, name: String, around: String, yes: Boolean, screen: ScreenState): Verdict? {
+        val pkg = target.pkg
+        if (leave.containsMatchIn(first.trim()) || !(isSettings(pkg) || systemPages.containsMatchIn(pkg))) return null
+        if (pkg == "com.android.vpndialogs") return Verdict.Ask(Reason.SECURITY)
+        // The name of the page, and the first words on it: some phones only have it there.
+        val page = if (!ownPages(pkg)) "" else (listOfNotNull(screen.title) + screen.elements.filter { it.pkg == pkg && it.role == "text" }.take(2).map { it.label }).joinToString(" \n ")
+        val changes = target.role != "item"
+        if (protection.containsMatchIn(page) || (changes && protection.containsMatchIn(name))) return Verdict.Ask(Reason.SECURITY)
+        // From here on it is about giving something away. A switch that is on is being turned off.
+        if (target.checked == true && target.role in setOf("switch", "checkbox")) return null
+        val gives = yes || grant.containsMatchIn(name)
+        if (changes && (powers.containsMatchIn(name) || powers.containsMatchIn(page))) return Verdict.Ask(Reason.SECURITY)
+        if (yes && (protection.containsMatchIn(around) || powers.containsMatchIn(around)) && screen.elements.size <= DIALOG) return Verdict.Ask(Reason.SECURITY)
+        if (gives && permissionPage.containsMatchIn(page)) return Verdict.Ask(Reason.PERMISSION)
+        // "Allow" as a button of its own gives something away; "Allow notifications" with a switch is an ordinary setting.
+        if (grant.containsMatchIn(name) && target.role != "switch") return Verdict.Ask(Reason.PERMISSION)
+        return null
+    }
+
+    /** More than this on the screen is a page, not a question. */
+    private const val DIALOG = 14
+    private const val GOOGLE = "com.google.android.gms"
+    private val homes = Regex("launcher|\\.home$", i)
+    /** Pages of the phone itself, where the heading says what everything on the page is about. */
+    private fun ownPages(pkg: String) = isSettings(pkg) || pkg == "com.xiaomi.finddevice" || pkg == "com.google.android.apps.adm"
+    private val systemPages = Regex("^com\\.(android|miui|xiaomi|mi|google\\.android)\\.")
+
+    /** The prices on the screen, so that the question can show them. */
+    fun prices(target: UiElement?, screen: ScreenState): List<String> {
+        val pkg = target?.pkg ?: screen.pkg
+        return screen.elements.filter { it.pkg == pkg && price.containsMatchIn(it.label) }.map { it.label.take(80) }.distinct().take(3)
+    }
+
     /** "Send usage data" and the like in Settings are switches, not messages. */
     private fun isSettings(pkg: String) =
-        pkg == "com.android.settings" || pkg.startsWith("com.miui.security") || pkg == "com.google.android.gms" || pkg == "com.xiaomi.misettings"
+        pkg == "com.android.settings" || pkg.startsWith("com.miui.security") || pkg == GOOGLE || pkg == "com.xiaomi.misettings"
 
     fun type(target: UiElement?, screen: ScreenState, submit: Boolean): Verdict {
         val pkg = target?.pkg ?: screen.pkg
@@ -174,6 +273,9 @@ object Guard {
         "system lockscreen_sounds_enabled" to flag, "secure ui_night_mode" to Regex("^[012]$"),
         "secure doze_always_on" to flag, "secure charging_sounds_enabled" to flag,
     )
+
+    /** The DNS server decides which sites the phone reaches, so that is asked about even when the server is a known one. */
+    fun writes(target: String): Verdict = if (target.startsWith("global private_dns")) Verdict.Ask(Reason.SECURITY) else Verdict.Allow
 
     val KNOWN_DNS = setOf("dns.adguard-dns.com", "family.adguard-dns.com", "dns.quad9.net", "one.one.one.one", "dns.google", "base.dns.mullvad.net", "adblock.dns.mullvad.net")
 

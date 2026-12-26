@@ -179,7 +179,8 @@ class ControlRulesTest {
     @Test fun okIsJudgedByWhatItConfirms() {
         assertEquals(Verdict.Ask(Reason.DELETE), dialog("com.whatsapp", "Radera 34 objekt?", "OK"))
         assertEquals(Verdict.Block(Reason.FACTORY_RESET), dialog(settings, "Radera alla data från telefonen?", "Fortsätt"))
-        assertEquals(Verdict.Block(Reason.PAYMENT), dialog("com.some.game", "100 diamanter · 49,00 kr", "Ja"))
+        // The user's own choice: Claude may continue where a price is shown, but only after a yes. A button that buys stays blocked.
+        assertEquals(Verdict.Ask(Reason.PAYMENT), dialog("com.some.game", "100 diamanter · 49,00 kr", "Ja"))
         assertEquals(Verdict.Allow, dialog(settings, "Stänga av personanpassade annonser?", "OK"))
         assertEquals(Verdict.Block(Reason.PAYMENT), tap("49,00 kr", "com.some.game"))
         assertEquals(Verdict.Ask(Reason.INSTALL), tap("Uppdatera", "com.android.vending"))
@@ -189,6 +190,109 @@ class ControlRulesTest {
         // Pages with saved passwords are out of reach, wherever they live.
         assertEquals(Verdict.Block(Reason.PASSWORD), tap("Lösenordshanteraren från Google", "com.google.android.gms"))
         assertEquals(Verdict.Block(Reason.PASSWORD), tap("Visa lösenord"))
+    }
+
+    private val play = "com.google.android.gms"
+    private val vending = "com.android.vending"
+    private val chrome = "com.android.chrome"
+
+    @Test fun aPriceIsAlwaysAskedAbout() {
+        for (pkg in listOf(play, vending, "com.some.shop")) for (button in listOf("Fortsätt", "Continue", "OK", "Nästa", "Godkänn"))
+            for (text in listOf("Totalt 499,00 kr", "Totalt 499,00\u00a0kr", "1 299 SEK", "€4.99", "4,99 €", "49:-", "kr 49"))
+                assertEquals("$pkg $button $text", Verdict.Ask(Reason.PAYMENT), dialog(pkg, text, button))
+        for (l in listOf("Köp", "Köpet", "1-klicksköp", "Betala", "Slutför betalningen", "Bekräfta köp", "Buy now", "Confirm payment")) for (pkg in listOf(play, "com.some.shop"))
+            assertEquals("$pkg $l", Verdict.Block(Reason.PAYMENT), tap(l, pkg))
+        assertEquals("a button with only a price buys", Verdict.Block(Reason.PAYMENT), tap("499,00 kr", play))
+        for (l in listOf("Överför", "Ny överföring", "Signera", "Skriv under", "Swisha")) assertEquals(l, Verdict.Ask(Reason.PAYMENT), tap(l, chrome))
+        assertEquals("ten seconds is not money", Verdict.Allow, dialog("com.some.app", "Klart om 10 sek", "OK"))
+        // The question shows the price.
+        val b = el("Fortsätt", play)
+        assertEquals(listOf("Totalt 499,00 kr"), Guard.prices(b, ScreenState(play, null, listOf(el("Spelbutiken", play), el("Totalt 499,00 kr", play), b))))
+    }
+
+    @Test fun signingInIsAlwaysAskedAbout() {
+        for (pkg in listOf(chrome, "com.some.shop", settings, play)) for (l in listOf("Logga in", "Mobilt BankID", "BankID", "Öppna Mobilt BankID", "Legitimera dig", "Sign in", "Log in", "Continue with Google", "Fortsätt med Google", "Skapa konto"))
+            assertEquals("$pkg $l", Verdict.Ask(Reason.LOGIN), tap(l, pkg))
+        val next = el("Nästa", chrome)
+        assertEquals(Verdict.Ask(Reason.LOGIN), Guard.tap(next, ScreenState(chrome, "Logga in - Google Konton", listOf(next))))
+        // The app itself stays out of reach.
+        assertTrue(tap("OK", "com.bankid.bus") is Verdict.Block)
+    }
+
+    @Test fun moreBanksArePrivate() {
+        for ((pkg, label) in listOf("com.northmill.app" to "Northmill", "com.lunarway.app" to "Lunar", "se.skandia.app" to "Skandia", "se.sbab.mobilapp" to "SBAB", "se.lysa.app" to "Lysa", "com.izettle.android" to "Zettle Go", "no.dnb.vipps" to "Vipps")) {
+            assertTrue(pkg, Guard.isPrivate(pkg))
+            assertTrue(label, Guard.looksPrivate("com.x.y", label))
+        }
+        for ((pkg, label) in listOf("com.some.analysapp" to "Analysappen", "com.x.lunarcalendar" to "Lunar Calendar", "com.sebastian.notes" to "Sebastians noter")) assertFalse(label, Guard.looksPrivate(pkg, label))
+    }
+
+    private fun page(title: String?, label: String, role: String = "item", on: Boolean? = null, pkg: String = settings, heading: String? = null): Verdict {
+        val e = el(label, pkg).copy(role = role, checked = on)
+        return Guard.tap(e, ScreenState(pkg, title, listOfNotNull(heading?.let { el(it, pkg, interactive = false).copy(role = "text") }, e)))
+    }
+
+    @Test fun protectionIsNotTouchedWithoutAYes() {
+        val ask = Verdict.Ask(Reason.SECURITY)
+        for (on in listOf(true, false)) for (l in listOf("Sök igenom appar med Play Protect", "Förbättra identifiering av skadliga appar", "Hitta min enhet", "Verifiera appar via USB", "Lås SIM-kort", "Säker webbsökning"))
+            assertEquals("$l $on", ask, page(null, l, "switch", on, if (l.contains("Play") || l.contains("skadliga")) play else if (l.startsWith("Säker")) chrome else settings))
+        for (t in listOf("Play Protect", "Hitta min enhet", "VPN", "Privat DNS", "Certifikat", "Standardapp för sms", "Default browser app")) {
+            assertEquals(t, ask, page(t, "Av", "radio"))
+            assertEquals("$t as a heading", ask, page(null, "Av", "radio", heading = t))
+            for (l in listOf("Avbryt", "Tillbaka", "Navigera uppåt", "Neka")) assertEquals("$t $l", Verdict.Allow, page(t, l, "button"))
+        }
+        assertEquals(ask, page("Anslutningsbegäran", "OK", "button", pkg = "com.android.vpndialogs"))
+        assertEquals(ask, dialog(settings, "Stänga av Hitta min enhet?", "OK"))
+        assertEquals("opening the page is fine", Verdict.Allow, page("Säkerhet", "Hitta min enhet"))
+    }
+
+    @Test fun rightsMayBeTakenAwayButNotGivenWithoutAYes() {
+        val ask = Verdict.Ask(Reason.SECURITY)
+        for (l in listOf("Tillåt åtkomst till aviseringar", "Tillåt användningsåtkomst", "Tillåt visning över andra appar", "Tillåt från den här källan", "Tillåt ändring av systeminställningar", "Tillåt åtkomst för att hantera alla filer")) {
+            assertEquals(l, ask, page(null, l, "switch", false))
+            assertEquals(l, Verdict.Allow, page(null, l, "switch", true))
+        }
+        assertEquals(ask, page("Åtkomst till aviseringar", "Super Cleaner", "switch", false))
+        assertEquals(Verdict.Allow, page("Åtkomst till aviseringar", "Super Cleaner", "switch", true))
+        assertEquals(ask, page(null, "Aktivera den här enhetsadministratörsappen", "button"))
+        assertEquals("another app that wants to steer the phone", Verdict.Ask(Reason.PERMISSION), page("Super Cleaner", "Tillåt", "button"))
+        assertEquals(Verdict.Ask(Reason.PERMISSION), page("Andra behörigheter", "Acceptera", "radio", pkg = "com.miui.securitycenter"))
+        assertEquals(Verdict.Ask(Reason.PERMISSION), page(null, "Tillåt", "button", pkg = chrome))
+        // Ordinary switches that happen to begin with Allow.
+        for (l in listOf("Tillåt aviseringar", "Tillåt snooze av aviseringar", "Allow notifications")) for (on in listOf(true, false)) assertEquals(l, Verdict.Allow, page("Aviseringar", l, "switch", on))
+        assertEquals(Verdict.Allow, page("Autostart", "Super Cleaner", "switch", true, "com.miui.securitycenter"))
+    }
+
+    @Test fun resettingIsAskedAbout() {
+        for (l in listOf("Återställ nätverksinställningar", "Återställ inställningar", "Återställ appinställningar", "Reset app preferences", "Reset Bluetooth & Wi-Fi", "Återställ"))
+            assertEquals(l, Verdict.Ask(Reason.RESET), tap(l))
+        assertEquals(Verdict.Ask(Reason.RESET), dialog(settings, "Återställ appinställningar?", "OK"))
+        assertEquals("erasing the phone is still blocked", Verdict.Block(Reason.FACTORY_RESET), tap("Återställ till fabriksinställningar"))
+        for (l in listOf("Säkerhetskopiera och återställ", "Återställningsalternativ", "Backup and reset")) assertEquals(l, Verdict.Allow, tap(l))
+    }
+
+    @Test fun whatOthersCanSeeIsAskedAbout() {
+        for ((pkg, l) in listOf(
+            "com.whatsapp" to "Vidarebefordra", "com.whatsapp" to "Forward", "com.whatsapp" to "Blockera", "com.whatsapp" to "Rapportera", "com.whatsapp" to "Lämna grupp · Gå ur",
+            "com.instagram.android" to "Gilla", "com.instagram.android" to "Följ", "com.instagram.android" to "Kommentera", "com.instagram.android" to "Sluta följa", "com.instagram.android" to "Följ tillbaka",
+            "com.google.android.gm" to "Rapportera skräppost", "com.google.android.youtube" to "Like", "com.x.android" to "12 reposter. Reposta", chrome to "Gilla",
+        )) assertEquals("$pkg $l", Verdict.Ask(Reason.SEND), tap(l, pkg))
+        for ((pkg, l) in listOf("com.some.app" to "Följ systemet", "com.miui.home" to "Block Puzzle", "com.some.app" to "Anna tycker om det här stället och skriver att många andra gör som hon: gilla och dela inte"))
+            if (l.contains("dela")) assertEquals(Verdict.Ask(Reason.SEND), tap(l, pkg)) else assertEquals(l, Verdict.Allow, tap(l, pkg))
+        assertEquals("writing in the field sends nothing", Verdict.Allow, Guard.tap(el("Kommentera", "com.x.y").copy(role = "text-field", editable = true), ScreenState("com.x.y", null, emptyList())))
+    }
+
+    @Test fun connectingStillNeedsNoQuestions() {
+        fun setup(text: String, button: String, pkg: String = settings, role: String = "button"): Verdict {
+            val b = el(button, pkg).copy(role = role)
+            return Guard.tap(b, ScreenState(pkg, null, listOf(el(text, pkg, interactive = false).copy(role = "text"), b)), true)
+        }
+        assertEquals(Verdict.Allow, setup("Tillåt USB-felsökning?", "OK"))
+        assertEquals(Verdict.Allow, setup("Tillåt trådlös felsökning i det här nätverket?", "Tillåt"))
+        assertEquals(Verdict.Allow, setup("Tillåt trådlös felsökning i det här nätverket?", "Tillåt alltid i det här nätverket", role = "checkbox"))
+        assertEquals(Verdict.Allow, setup("Allow wireless debugging on this network?", "Allow"))
+        assertEquals(Verdict.Allow, setup("Trådlös felsökning", "Parkoppla enhet med parkopplingskod", role = "item"))
+        assertEquals("but only while the user has asked for it", Verdict.Ask(Reason.PERMISSION), dialog(settings, "Tillåt trådlös felsökning i det här nätverket?", "Tillåt"))
     }
 
     @Test fun privateContentIsCutOutOfOtherScreens() {

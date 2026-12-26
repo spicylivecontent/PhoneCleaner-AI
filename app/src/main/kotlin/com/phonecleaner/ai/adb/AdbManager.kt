@@ -116,9 +116,42 @@ object AdbManager : Shell {
      * once the app has been connected before and was given the right to do it.
      */
     private fun switchOnWireless(): Boolean = canSwitchOnWireless() && runCatching {
+        if (Settings.Global.getInt(app.contentResolver, Settings.Global.ADB_ENABLED, 0) == 0) notes.edit().putBoolean(USB, true).apply()
+        // Noted before it is on, so that it is switched off again even if connecting fails.
+        notes.edit().putBoolean(USED, true).apply()
         Settings.Global.putInt(app.contentResolver, Settings.Global.ADB_ENABLED, 1)
-        Settings.Global.putInt(app.contentResolver, "adb_wifi_enabled", 1)
+        Settings.Global.putInt(app.contentResolver, WIFI, 1)
     }.getOrDefault(false)
+
+    // What the app has done with the phone's debugging, kept even if the app is killed.
+    private val notes get() = app.getSharedPreferences("adb", Context.MODE_PRIVATE)
+
+    /** True when the app itself has switched wireless debugging off after use, and may switch it on again when it is opened. */
+    val resting get() = notes.getBoolean(RESTING, false)
+
+    /**
+     * Switches wireless debugging off again, so that the door is not left open when the app is not in use.
+     * Only what this app has used, and only when it can switch it on again by itself. False when nothing was done.
+     */
+    suspend fun rest(): Boolean = connectLock.withLock {
+        withContext(Dispatchers.IO) {
+            if (!notes.getBoolean(USED, false) || !canSwitchOnWireless()) return@withContext false
+            val off = runCatching {
+                Settings.Global.putInt(app.contentResolver, WIFI, 0)
+                // USB debugging is only put back if it was off before.
+                if (notes.getBoolean(USB, false)) Settings.Global.putInt(app.contentResolver, Settings.Global.ADB_ENABLED, 0)
+            }.isSuccess
+            if (off) {
+                connection?.let { abandon(it) }
+                uid = -1
+                seenPort = null
+                _detail.value = null
+                _state.value = AdbState.IDLE
+                notes.edit().putBoolean(USED, false).putBoolean(USB, false).putBoolean(RESTING, true).apply()
+            }
+            off
+        }
+    }
 
     val isReady get() = _state.value == AdbState.READY
 
@@ -158,6 +191,8 @@ object AdbManager : Shell {
     }
 
     private suspend fun findPort(switchOn: Boolean): Int? {
+        // The app switched it off itself, so there is nothing to look for yet.
+        if (switchOn && resting && switchOnWireless()) return discover(AdbMdns.SERVICE_TYPE_TLS_CONNECT, 15_000)
         discover(AdbMdns.SERVICE_TYPE_TLS_CONNECT, if (switchOn && canSwitchOnWireless()) 3_000 else 8_000)?.let { return it }
         // Discovery is unreliable on some phones: fall back to the port just seen in Settings.
         seenPort?.let { (port, at) -> if (System.currentTimeMillis() - at < 300_000) return port }
@@ -191,6 +226,7 @@ object AdbManager : Shell {
                     _state.value = AdbState.ERROR
                     return@withContext false
                 }
+                notes.edit().putBoolean(USED, true).putBoolean(RESTING, false).apply()
                 _state.value = AdbState.READY
                 true
             } catch (e: AdbPairingRequiredException) {
@@ -332,4 +368,8 @@ object AdbManager : Shell {
     @Volatile var EXEC_TIMEOUT_MS = 180_000L
 
     const val LOCALHOST = "127.0.0.1"
+    private const val WIFI = "adb_wifi_enabled"
+    private const val USED = "used"
+    private const val USB = "usb"
+    private const val RESTING = "resting"
 }

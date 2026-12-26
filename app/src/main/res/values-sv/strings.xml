@@ -224,7 +224,7 @@
     <string name="auto_stage_clean">Utför %1$d ändringar…</string>
     <string name="auto_done">Klart: %1$d ändringar hanterade. Se loggen, eller ångra under ”Återställ”.</string>
     <string name="auto_confirm_title">Starta autopilot?</string>
-    <string name="auto_confirm_text">AI:n skannar telefonen, undersöker varje app och tar sedan själv bort det den bedömer som säkert. Du behöver inte godkänna varje app.\n\nDe här reglerna gäller alltid:\n• Låsta systemdelar rörs aldrig.\n• Bara appar som bedöms som ”säkra” tas bort. Osäkra lämnas kvar.\n• Appar du själv installerat lämnas kvar, om de inte är reklam, spårning eller misstänkt skadlig kod.\n• En backup-fil sparas först och varje kommando loggas.\n• Borttagna appar och ändrade inställningar kan ångras under ”Återställ”.\n• Ingen root.\n\nDet kostar API-pengar: ungefär %1$s per %2$d appar.</string>
+    <string name="auto_confirm_text">AI:n skannar telefonen, undersöker varje app och visar sedan en lista på vad den vill ta bort och ändra. Du kan bocka ur det du vill behålla. Inget ändras förrän du har sagt ja.\n\nDe här reglerna gäller alltid:\n• Låsta systemdelar rörs aldrig.\n• Bara appar som bedöms som ”säkra” tas bort. Osäkra lämnas kvar.\n• Appar du själv installerat lämnas kvar, om de inte är reklam, spårning eller misstänkt skadlig kod.\n• En backup-fil sparas först och varje kommando loggas.\n• Borttagna appar och ändrade inställningar kan ångras under ”Återställ”.\n• Ingen root.\n\nDet kostar API-pengar: ungefär %1$s per %2$d appar.</string>
     <string name="auto_confirm_yes">Ja, starta</string>
     <string name="control_service_label">PhoneCleaner AI: Claude styr telefonen</string>
     <string name="control_service_summary">Låter Claude läsa skärmen och trycka åt dig</string>
@@ -243,9 +243,9 @@
     <string name="reason_own">Det här gäller PhoneCleaner AI själv.</string>
     <string name="reason_password">Claude skriver aldrig lösenord.</string>
     <string name="reason_reset">Fabriksåterställning och liknande är aldrig tillåtet.</string>
-    <string name="reason_payment">Köp är aldrig tillåtna.</string>
+    <string name="reason_payment">Det här kan dra pengar. Läs priset innan du svarar.</string>
     <string name="reason_delete">Det här kan radera något.</string>
-    <string name="reason_send">Det här kan skicka något eller ringa.</string>
+    <string name="reason_send">Det här kan skicka något, synas för andra eller ringa.</string>
     <string name="reason_install">Det här installerar något eller tillåter installation.</string>
     <string name="reason_account">Det här gäller dina konton eller skärmlåset.</string>
     <string name="reason_power">Det här startar om eller stänger av telefonen.</string>
@@ -266,7 +266,7 @@
     <string name="control_run">Låt Claude göra det…</string>
     <string name="control_presets">Färdiga uppdrag</string>
     <string name="control_rules_title">Regler som alltid gäller</string>
-    <string name="control_rules">• Bank-, id-, lösenords-, foto- och filappar läses eller öppnas aldrig, och inte heller aviseringsfältet.\n• Fabriksåterställning, upplåsning av bootloader och köp är spärrade.\n• Lösenord och PIN-koder skrivs aldrig in.\n• Att radera, skicka, ringa, installera, ändra konton och starta om kräver ditt ja varje gång.\n• Varje steg loggas.\n\nReglerna känner igen svenska och engelska texter. Om telefonen har ett annat språk: titta på medan Claude arbetar.</string>
+    <string name="control_rules">• Bank-, id-, lösenords-, foto- och filappar läses eller öppnas aldrig, och inte heller aviseringsfältet.\n• Fabriksåterställning, upplåsning av bootloader och knappar som Köp och Betala är spärrade.\n• Lösenord och PIN-koder skrivs aldrig in. BankID gör du själv.\n• Det här kräver ditt ja varje gång: logga in, fortsätta när ett pris visas, radera, återställa, skicka, gilla, kommentera, blockera, ringa, installera, ge en app nya rättigheter, ändra konton eller säkerhet och starta om.\n• Varje steg loggas.\n\nReglerna känner igen svenska och engelska texter. Om telefonen har ett annat språk: titta på medan Claude arbetar.</string>
     <string name="control_steps">Steg (%1$d)</string>
     <string name="control_start_text">Claude kommer nu att styra telefonen själv. Texten på skärmen skickas till Claude API medan den arbetar.\n\nLåt telefonen vara olåst och rör den inte, utom för att trycka Stopp eller svara på en fråga.\n\nDet kostar API-pengar, högst cirka %1$s för det här uppdraget.</string>
     <string name="task_everything">Fixa alla inställningar</string>
@@ -294,7 +294,7 @@
     <string name="auto_also_control">Låt Claude klicka sig igenom inställningarna också (reklam, integritet, batteri)</string>
     <string name="auto_stage_connect">Claude ansluter:</string>
     <string name="auto_stage_control">Claude styr telefonen:</string>
-    <string name="auto_confirm_control">Till sist styr Claude telefonen själv och går igenom inställningarna, för högst cirka %1$s till. Ändringar inne i appar kan inte ångras automatiskt, men står i loggen. Då skickas texten på skärmen till Claude API. Den frågar dig ändå innan den raderar, skickar, installerar eller ändrar konton, och öppnar aldrig bank-, id-, lösenords-, foto- eller filappar. En stoppknapp syns hela tiden.</string>
+    <string name="auto_confirm_control">Till sist styr Claude telefonen själv och går igenom inställningarna, för högst cirka %1$s till. Ändringar inne i appar kan inte ångras automatiskt, men står i loggen. Då skickas texten på skärmen till Claude API. Den frågar dig ändå innan den loggar in, raderar, skickar, installerar eller ändrar konton och säkerhet, och öppnar aldrig bank-, id-, lösenords-, foto- eller filappar. En stoppknapp syns hela tiden.</string>
     <string name="work_channel">Arbetar</string>
     <string name="work_notification">Arbetar…</string>
     <string name="settings_budget">Kostnadstak per uppdrag</string>
@@ -495,4 +495,19 @@
     <string name="files_select_all">Bocka för alla</string>
     <string name="files_choose">Bocka för det som ska bort</string>
     <string name="files_open">Öppna %1$s</string>
+    <string name="reason_login">Det här loggar in dig eller använder ditt id. Efteråt kan Claude läsa det som sidan visar.</string>
+    <string name="reason_security">Det här ändrar något som skyddar telefonen, eller ger en app rätt att se eller styra mer.</string>
+    <string name="reason_reset_settings">Det här återställer inställningar och går inte att ångra.</string>
+    <string name="auto_list_title">Är listan okej?</string>
+    <string name="auto_list_text">Ingenting har ändrats än. Bocka ur det du vill behålla. Först sparas en backup-fil, och allt kan ångras under ”Återställ”.</string>
+    <string name="auto_list_apps">Appar som tas bort</string>
+    <string name="auto_list_changes">Inställningar som ändras</string>
+    <string name="auto_list_none">Behåll allt</string>
+    <string name="auto_stage_approve">Väntar på ditt ja till listan.</string>
+    <string name="auto_bar_approve">Listan är klar. Öppna PhoneCleaner AI och svara.</string>
+    <string name="work_list">Titta igenom listan</string>
+    <string name="work_list_text">Inget tas bort förrän du har sagt ja.</string>
+    <string name="log_rested">Trådlös felsökning stängdes av</string>
+    <string name="conn_rests">Trådlös felsökning stängs av några minuter efter att du har lämnat appen. Den slås på igen nästa gång du öppnar den.</string>
+    <string name="conn_rest_self">Stäng av Trådlös felsökning i telefonens inställningar när du är klar. Appen har inte fått rätt att göra det själv.</string>
 </resources>
