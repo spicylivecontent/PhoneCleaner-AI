@@ -1,5 +1,7 @@
 package com.phonecleaner.ai.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -10,6 +12,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,12 +31,10 @@ fun ControlScreen(vm: MainViewModel) {
     val ready by vm.shellReady.collectAsStateWithLifecycle()
     val auto by vm.auto.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
-    var own by rememberSaveable { mutableStateOf("") }
     // Title and task of what is waiting for a yes.
     var pendingTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingTask by rememberSaveable { mutableStateOf("") }
-    val list by vm.list.collectAsStateWithLifecycle()
-    val can = controlOn && hasKey && !agent.running && !auto.running && !list.running
+    val can = controlOn && hasKey && !agent.running && !auto.running
 
     Page {
         Lead(stringResource(R.string.control_intro))
@@ -74,25 +75,16 @@ fun ControlScreen(vm: MainViewModel) {
             }
         }
 
-        Section(stringResource(R.string.control_own)) {
-            Field(own, { own = it.take(2000) }, stringResource(R.string.control_own_hint), Modifier.padding(top = 10.dp), singleLine = false, minLines = 2)
-            val title = stringResource(R.string.control_own_title)
-            val go = { pendingTask = own; pendingTitle = title }
-            val wide = Modifier.fillMaxWidth().padding(top = 12.dp)
-            // While Claude works, the stop button is the filled one.
-            if (agent.running) SideButton(stringResource(R.string.control_run), go, wide, false, Symbol.SPARKLES)
-            else MainButton(stringResource(R.string.control_run), go, wide, can && own.isNotBlank(), Symbol.SPARKLES)
-        }
         Group(stringResource(R.string.control_presets)) {
             Preset(R.string.task_everything, Symbol.TUNE, can) { pendingTask = AgentTasks.EVERYTHING; pendingTitle = it }
             Preset(R.string.task_ads, Symbol.ADS, can) { pendingTask = AgentTasks.ADS; pendingTitle = it }
             Preset(R.string.task_battery, Symbol.BATTERY, can) { pendingTask = AgentTasks.BATTERY; pendingTitle = it }
             Preset(R.string.task_privacy, Symbol.PRIVATE, can) { pendingTask = AgentTasks.PRIVACY; pendingTitle = it }
         }
-        val todo by vm.todo.collectAsStateWithLifecycle()
+        val old by vm.oldList.collectAsStateWithLifecycle()
         val marked by vm.privateApps.collectAsStateWithLifecycle()
         Group(modifier = Modifier.padding(top = 14.dp)) {
-            LineRow(stringResource(R.string.todo_title), stringResource(R.string.todo_subtitle, todo.count { it.selected }), symbol = Symbol.TODO) { vm.go(Screen.TODO) }
+            if (old.isNotEmpty()) MoreRow(stringResource(R.string.old_list_title), stringResource(R.string.old_list_count, old.size), Symbol.TODO) { OldList(vm, old) }
             MoreRow(stringResource(R.string.private_title), stringResource(R.string.private_info), Symbol.LOCK) {
                 val apps by produceState(emptyList<Triple<String, String, Boolean>>()) { value = vm.appsForPrivacy() }
                 apps.forEach { (pkg, label, always) ->
@@ -119,6 +111,27 @@ fun ControlScreen(vm: MainViewModel) {
 private fun Preset(name: Int, symbol: Symbol, enabled: Boolean, onChoose: (String) -> Unit) {
     val title = stringResource(name)
     LineRow(title, null, symbol = symbol, enabled = enabled) { onChoose(title) }
+}
+
+/** The list from earlier versions. Own tasks are not done here any more, but what was written must not be lost. */
+@Composable
+private fun OldList(vm: MainViewModel, items: List<String>) {
+    val context = LocalContext.current
+    val label = stringResource(R.string.old_list_title)
+    var copied by rememberSaveable { mutableStateOf(false) }
+    var remove by rememberSaveable { mutableStateOf(false) }
+    BodyText(stringResource(R.string.old_list_info))
+    items.forEach { SmallText("• $it", Modifier.padding(top = 6.dp), look.text) }
+    Buttons {
+        SideButton(stringResource(if (copied) R.string.old_list_copied else R.string.old_list_copy), {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, items.joinToString("\n")))
+            copied = true
+        }, symbol = if (copied) Symbol.CHECK else Symbol.TODO)
+        SideButton(stringResource(R.string.old_list_remove), { remove = true }, symbol = Symbol.TRASH)
+    }
+    if (remove) AskDialog(stringResource(R.string.old_list_remove_title), stringResource(R.string.old_list_remove), { remove = false; vm.removeOldList() }, { remove = false }, symbol = Symbol.TRASH) {
+        Text(stringResource(R.string.old_list_remove_text))
+    }
 }
 
 /** What Claude is doing right now, with a stop button. */

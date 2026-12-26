@@ -462,8 +462,6 @@ object AgentTasks {
 5. Battery: keep battery saving off its extreme modes, turn on adaptive battery if it exists, and stop autostart for games, shopping apps and bloatware. Leave messaging, alarm, bank and health apps alone.
 Leave updates, screen lock, find-my-device, backup and accessibility services as they are."""
 
-    const val LIST_ITEM = """This is one item from the user's own list. Do this item only; the others are handled separately. If it is unclear, make the most reasonable interpretation and say in the summary what you chose. The item:"""
-
     const val ADS = """Turn off advertising and recommendations everywhere in this phone's system: personalised ads, "msa" authorisation, "Receive recommendations"/"Få rekommendationer" in all system apps that have it (Security, Cleaner, Downloads, Themes, Music, Mi Video, Browser, App vault, home-screen folders, the scan after installing apps), the lock-screen carousel/Glance, advertising notifications from system apps, and Google's ad personalisation."""
 
     const val BATTERY = """Improve battery life without breaking anything: check which apps use the most battery, restrict background activity and autostart for games, shopping apps and bloatware (not for messaging, alarm, bank or health apps), turn on adaptive battery and automatic brightness, turn off always-on display and Wi-Fi/Bluetooth scanning, and set the screen to turn off after at most one minute."""

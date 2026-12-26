@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -89,7 +90,7 @@ class UiSmokeTest {
         vm = ViewModelProvider(app as App)[MainViewModel::class.java]
         // Robolectric can hand a later test the previous test's files; always start from "not scanned".
         java.io.File(app.filesDir, "scan.json").delete()
-        rule.runOnUiThread { vm.scan.value = null; vm.todo.value.forEach { vm.removeTodo(it.id) } }
+        rule.runOnUiThread { vm.scan.value = null; vm.removeOldList() }
         // The database lives as long as the process, so an earlier test class may have left its analyses.
         runBlocking { AppDb.get(app).dao().clearAnalyses() }
         rule.waitForIdle()
@@ -102,12 +103,19 @@ class UiSmokeTest {
         rule.onNodeWithText(str(R.string.err_control)).assertIsDisplayed()
         rule.onNodeWithText(str(R.string.task_ads)).performScrollTo().assertIsDisplayed()
         rule.runOnUiThread { vm.go(Screen.HOME) }
-        rule.onNodeWithText(str(R.string.todo_title)).performScrollTo().performClick()
-        rule.onNodeWithText(str(R.string.todo_hint)).performTextInput("Mörkt läge\nTystare")
-        rule.onNodeWithText(str(R.string.todo_add)).performClick()
-        rule.onNodeWithText("Tystare").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.todo_start, 2)).performScrollTo().assertIsDisplayed()
-        rule.runOnUiThread { vm.todo.value.forEach { vm.removeTodo(it.id) }; vm.go(Screen.HOME) }
+        // Own tasks are done in another app now. Only a list that was written here before is shown, until it is removed.
+        tab(R.string.tab_claude)
+        rule.onNodeWithText(str(R.string.old_list_title)).assertDoesNotExist()
+        rule.runOnUiThread { vm.oldList.value = listOf("Mörkt läge", "Tystare") }
+        rule.onNodeWithText(str(R.string.old_list_title)).performScrollTo().performClick()
+        rule.onNodeWithText("• Tystare").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.old_list_copy)).performScrollTo().performClick()
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+        assertEquals("Mörkt läge\nTystare", clip)
+        rule.onNodeWithText(str(R.string.old_list_remove)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.old_list_remove_text)).assertIsDisplayed()
+        rule.onAllNodesWithText(str(R.string.old_list_remove)).onLast().performClick()
+        rule.onNodeWithText(str(R.string.old_list_title)).assertDoesNotExist()
         tab(R.string.tab_more)
         rule.onNodeWithText(str(R.string.weekly_title)).performScrollTo().assertIsDisplayed()
         // Files: permission page first, then the piles, and the question before anything is moved.

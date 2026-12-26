@@ -59,7 +59,7 @@ class LookTest {
         set = name
         vm = ViewModelProvider(rule.activity.application as App)[MainViewModel::class.java]
         File(rule.activity.filesDir, "scan.json").delete()
-        rule.runOnUiThread { vm.scan.value = null; vm.hasApiKey.value = false; vm.todo.value.forEach { vm.removeTodo(it.id) } }
+        rule.runOnUiThread { vm.scan.value = null; vm.hasApiKey.value = false; vm.removeOldList() }
         val data = android.os.Environment.getDataDirectory()
         org.robolectric.shadows.ShadowStatFs.registerStats(data, 31_250_000, 3_437_500, 3_437_500)
         rule.runOnUiThread { vm.loadSpeed() }
@@ -77,7 +77,7 @@ class LookTest {
         until { vm.scan.value != null && !vm.scanning.value }
         runBlocking { AppDb.get(rule.activity).dao().upsertAnalyses(sampleAnalyses) }
         until { vm.selected.value.size == 4 }
-        rule.runOnUiThread { vm.addTodo("Slå på mörkt läge\nTysta alla spel"); vm.files.testAccess = true; vm.files.refresh() }
+        rule.runOnUiThread { vm.oldList.value = listOf("Slå på mörkt läge", "Tysta alla spel"); vm.files.testAccess = true; vm.files.refresh() }
         val shared = android.os.Environment.getExternalStorageDirectory()
         for ((f, size) in listOf("Download/faktura.pdf" to 5_000, "Download/faktura (1).pdf" to 5_000, "Documents/hyra.pdf" to 90_000, "DCIM/Screenshots/skarm.png" to 40_000)) {
             File(shared, f).apply { parentFile!!.mkdirs(); writeText("x".repeat(size)); setLastModified(1_760_000_000_000L) }

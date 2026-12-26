@@ -16,7 +16,6 @@ import com.phonecleaner.ai.data.AnalysisEntity
 import com.phonecleaner.ai.data.AppDb
 import com.phonecleaner.ai.data.Prefs
 import com.phonecleaner.ai.data.ChangeEntity
-import com.phonecleaner.ai.data.Todo
 import com.phonecleaner.ai.control.Learned
 import com.phonecleaner.ai.speed.Speed
 import com.phonecleaner.ai.speed.SpeedInfo
@@ -46,7 +45,7 @@ import java.io.File
 /** The first five are the tabs at the bottom. The others are opened from them. */
 enum class Screen {
     HOME, APPS, FILES, CONTROL, MORE,
-    TODO, SPEED, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS;
+    SPEED, CONNECTION, SCAN, RESEARCH, LIST, OPTIMIZE, RESTORE, LOG, SETTINGS;
 
     val isTab get() = ordinal <= MORE.ordinal
 }
@@ -511,109 +510,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val controlError = MutableStateFlow<String?>(null)
 
     fun startTask(title: String, task: String) {
-        if (agent.value.running || auto.value.running || list.value.running || work.value.running || task.isBlank()) return
+        if (agent.value.running || auto.value.running || work.value.running || task.isBlank()) return
         viewModelScope.launch { launchTask(title, task, setup = false) }
     }
 
     /** Claude turns on wireless debugging and opens the code box; the app pairs by itself. */
     fun connectWithClaude() {
-        if (agent.value.running || auto.value.running || list.value.running) return
+        if (agent.value.running || auto.value.running) return
         viewModelScope.launch {
             if (AdbManager.canSwitchOnWireless() && AdbManager.connect(switchOn = true)) return@launch
             launchTask(getApplication<Application>().getString(R.string.task_connect), AgentTasks.SETUP, setup = true)
         }
     }
 
-    // ---- The user's own list ----
-    val todo = MutableStateFlow(prefs.todo)
+    /** What is left of the list from earlier versions, where own tasks were done here. It can be copied and removed. */
+    val oldList = MutableStateFlow(prefs.oldList)
 
-    /** Progress through the list: which item, how many, and what it has cost so far. */
-    data class ListState(val running: Boolean = false, val index: Int = 0, val total: Int = 0, val spentUsd: Double = 0.0, val budgetHit: Boolean = false)
-
-    val list = MutableStateFlow(ListState())
-    private var listJob: Job? = null
-
-    private fun saveTodo(next: List<Todo>) {
-        todo.value = next
-        prefs.todo = next
-    }
-
-    private fun changeTodo(id: Long, change: (Todo) -> Todo) = saveTodo(todo.value.map { if (it.id == id) change(it) else it })
-
-    fun addTodo(input: String) = saveTodo(Todo.add(todo.value, input))
-
-    fun selectTodo(id: Long, on: Boolean) {
-        if (!list.value.running) changeTodo(id) { it.copy(selected = on) }
-    }
-
-    fun removeTodo(id: Long) {
-        if (!list.value.running) saveTodo(todo.value.filterNot { it.id == id })
-    }
-
-    /** Swaps an item with the one above it. */
-    fun moveTodoUp(id: Long) {
-        if (list.value.running) return
-        val now = todo.value.toMutableList()
-        val i = now.indexOfFirst { it.id == id }
-        if (i > 0) {
-            now.add(i - 1, now.removeAt(i))
-            saveTodo(now)
-        }
-    }
-
-    /**
-     * Does the ticked items one at a time, each as its own task, so each gets its
-     * own result. The cost limit covers the whole list; what is left stays ticked.
-     */
-    fun startList() {
-        if (agent.value.running || auto.value.running || list.value.running || work.value.running) return
-        val items = todo.value.filter { it.selected }
-        if (items.isEmpty()) return
-        list.value = ListState(running = true, total = items.size)
-        listJob = viewModelScope.launch {
-            var current: Todo? = null
-            try {
-                val limit = budget.value.toDouble()
-                for ((i, item) in items.withIndex()) {
-                    val left = limit - list.value.spentUsd
-                    if (left < limit * 0.03) {
-                        list.value = list.value.copy(budgetHit = true)
-                        break
-                    }
-                    current = item
-                    list.value = list.value.copy(index = i + 1)
-                    changeTodo(item.id) { it.copy(status = Todo.Status.RUNNING, note = "") }
-                    val title = "${i + 1}/${items.size}: ${item.text.take(60)}"
-                    val job = launchTask(title, "${AgentTasks.LIST_ITEM}\n\n${item.text}", setup = false, maxUsd = left)
-                    if (job == null) {
-                        changeTodo(item.id) { it.copy(status = Todo.Status.NEW) }
-                        current = null
-                        break
-                    }
-                    job.join()
-                    val r = agent.value
-                    val overBudget = !r.success && r.costUsd >= left
-                    list.value = list.value.copy(spentUsd = list.value.spentUsd + r.costUsd, budgetHit = overBudget)
-                    val status = when {
-                        r.error != null -> Todo.Status.FAILED
-                        r.stopped || !r.success -> Todo.Status.PARTLY
-                        else -> Todo.Status.DONE
-                    }
-                    val note = listOf(r.error.orEmpty(), r.summary, r.remaining).filter { it.isNotBlank() }.joinToString("\n")
-                    changeTodo(item.id) { it.copy(status = status, note = note, selected = status != Todo.Status.DONE) }
-                    current = null
-                    // An error (network, key, empty balance) would only repeat itself for the rest.
-                    if (r.stopped || r.error != null || overBudget) break
-                }
-            } finally {
-                current?.let { c -> changeTodo(c.id) { it.copy(status = Todo.Status.PARTLY) } }
-                list.value = list.value.copy(running = false)
-            }
-        }
+    fun removeOldList() {
+        prefs.removeOldList()
+        oldList.value = emptyList()
     }
 
     fun stopAgent() {
-        listJob?.cancel()
         AgentRunner.stop()
         if (auto.value.running) cancelAutopilot()
     }
@@ -669,7 +587,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * It goes through the same guarded, logged and undoable operations as the manual steps.
      */
     fun startAutopilot(optimize: Boolean, control: Boolean = false) {
-        if (auto.value.running || scanning.value || research.value.running || work.value.running || agent.value.running || list.value.running) return
+        if (auto.value.running || scanning.value || research.value.running || work.value.running || agent.value.running) return
         if (apiKeyOverride == null && !prefs.hasApiKey()) {
             auto.value = AutoState(AutoStage.FAILED, KEY_UNREADABLE)
             return
@@ -955,8 +873,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Keep the app alive while anything is going on.
         viewModelScope.launch {
-            combine(combine(scanning, research, work, files.busy) { s, r, w, f -> s || r.running || w.running || f }, auto, agent, list) { busy, a, g, l ->
-                busy || a.running || g.running || l.running
+            combine(combine(scanning, research, work, files.busy) { s, r, w, f -> s || r.running || w.running || f }, auto, agent) { busy, a, g ->
+                busy || a.running || g.running
             }.collect { WorkService.update(app, it) }
         }
         // First connection: get the right to switch wireless debugging on again after a restart.

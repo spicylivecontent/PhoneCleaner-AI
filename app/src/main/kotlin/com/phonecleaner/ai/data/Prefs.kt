@@ -9,6 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
 
 /**
  * App settings. The API key is encrypted with an AES key that lives in the
@@ -45,10 +46,14 @@ class Prefs(context: Context) {
         get() = sp.getString("learned", "").orEmpty().lines().filter { it.isNotBlank() }
         set(v) = sp.edit().putString("learned", v.joinToString("\n")).apply()
 
-    /** The user's own list of things for Claude to do. */
-    var todo: List<Todo>
-        get() = Todo.fromJson(sp.getString("todo", null))
-        set(v) = sp.edit().putString("todo", Todo.toJson(v)).apply()
+    /** The list of own tasks from earlier versions, as text. Read only: new tasks are not made here. */
+    val oldList: List<String>
+        get() = runCatching {
+            val a = JSONArray(sp.getString("todo", null).orEmpty())
+            List(a.length()) { a.getJSONObject(it).getString("text") }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList())
+
+    fun removeOldList() = sp.edit().remove("todo").apply()
 
     fun hasApiKey() = sp.contains("key_ct")
 

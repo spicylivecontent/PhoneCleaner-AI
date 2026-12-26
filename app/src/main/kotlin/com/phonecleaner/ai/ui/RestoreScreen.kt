@@ -82,7 +82,7 @@ fun LogScreen(vm: MainViewModel) {
             Row(Modifier.plate(i == 0, i == shown.lastIndex).fillMaxWidth().padding(14.dp, 12.dp), Arrangement.spacedBy(12.dp)) {
                 Icon(if (l.ok) Symbol.CHECK else Symbol.WARNING, size = 20.dp, color = if (l.ok) look.good else look.warning)
                 Column(Modifier.weight(1f)) {
-                    RowText(formatTime(l.time) + if (l.ok) "" else " · " + stringResource(R.string.todo_failed), if (l.ok) look.muted else look.warning)
+                    RowText(formatTime(l.time) + if (l.ok) "" else " · " + stringResource(R.string.log_row_failed), if (l.ok) look.muted else look.warning)
                     if (l.command != "#") CommandText("$ " + l.command, Modifier.padding(top = 2.dp))
                     if (l.result.isNotBlank()) Text(l.result, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, maxLines = 6)
                 }

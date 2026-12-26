@@ -37,7 +37,6 @@ fun HomeScreen(vm: MainViewModel) {
     val hasKey by vm.hasApiKey.collectAsStateWithLifecycle()
     val control by vm.controlOn.collectAsStateWithLifecycle()
     val changes by vm.changes.collectAsStateWithLifecycle()
-    val todo by vm.todo.collectAsStateWithLifecycle()
     val view = LocalView.current
     DisposableEffect(auto.running) {
         view.keepScreenOn = auto.running
@@ -59,7 +58,6 @@ fun HomeScreen(vm: MainViewModel) {
         SetupCard(vm)
         Group(stringResource(R.string.home_more)) {
             LineRow(stringResource(R.string.speed_title), stringResource(R.string.speed_subtitle), symbol = Symbol.SPEED) { vm.go(Screen.SPEED) }
-            LineRow(stringResource(R.string.todo_title), stringResource(R.string.todo_subtitle, todo.count { it.selected }), symbol = Symbol.TODO) { vm.go(Screen.TODO) }
             val undoable = changes.count { !it.reverted }
             if (undoable > 0) LineRow(stringResource(R.string.step_restore), stringResource(R.string.restore_status_fmt, undoable), symbol = Symbol.UNDO) { vm.go(Screen.RESTORE) }
         }

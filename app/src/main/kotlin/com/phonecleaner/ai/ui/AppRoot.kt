@@ -71,7 +71,6 @@ private fun title(s: Screen) = when (s) {
     Screen.FILES -> R.string.tab_files
     Screen.CONTROL -> R.string.tab_claude
     Screen.MORE -> R.string.tab_more
-    Screen.TODO -> R.string.todo_title
     Screen.SPEED -> R.string.speed_title
     Screen.CONNECTION -> R.string.conn_title
     Screen.SCAN -> R.string.step_scan
@@ -128,7 +127,6 @@ private fun Content(screen: Screen, vm: MainViewModel) = when (screen) {
     Screen.FILES -> FilesScreen(vm)
     Screen.CONTROL -> ControlScreen(vm)
     Screen.MORE -> MoreScreen(vm)
-    Screen.TODO -> TodoScreen(vm)
     Screen.SPEED -> SpeedScreen(vm)
     Screen.CONNECTION -> ConnectionScreen(vm)
     Screen.SCAN -> ScanScreen(vm)

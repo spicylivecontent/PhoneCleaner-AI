@@ -467,90 +467,41 @@ class AppFlowTest {
         assertEquals(MainViewModel.ERR_CONTROL, vm.controlError.value)
     }
 
-    /** Runs the user's list against a fake screen and a fake API that gives [turns]. */
-    private fun withList(turns: List<String>, block: (FakeScreens, okhttp3.mockwebserver.MockWebServer) -> Unit) {
+    @Test fun stopEndsTheTask() {
         val server = okhttp3.mockwebserver.MockWebServer().apply { start() }
-        val screens = FakeScreens()
-        com.phonecleaner.ai.control.AgentRunner.testControl = screens
-        turns.forEach { server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(it)) }
+        com.phonecleaner.ai.control.AgentRunner.testControl = FakeScreens()
+        listOf(Turns.call("wait", "seconds" to 20), Turns.done("får inte köras")).forEach { server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(it)) }
         vm.apiBaseUrl = server.url("").toString().trimEnd('/')
         vm.apiKeyOverride = "sk-ant-test"
         try {
-            block(screens, server)
+            vm.startTask("t", "gör något")
+            await("first request") { server.requestCount == 1 }
+            vm.stopAgent()
+            await("stopped") { !vm.agent.value.running }
+            assertEquals(1, server.requestCount)
+            assertTrue(vm.agent.value.stopped)
         } finally {
             vm.stopAgent()
-            await("idle") { !vm.agent.value.running && !vm.list.value.running }
+            await("idle") { !vm.agent.value.running }
             com.phonecleaner.ai.control.AgentRunner.testControl = null
             com.phonecleaner.ai.control.AgentRunner.dismiss()
             server.shutdown()
         }
     }
 
-    @Test fun ownListIsSavedAndEditable() {
-        vm.addTodo("- Stäng av ljud i spel\n\n2. Mörkt läge\n• Kortare skärmtid")
-        assertEquals(listOf("Stäng av ljud i spel", "Mörkt läge", "Kortare skärmtid"), vm.todo.value.map { it.text })
-        vm.moveTodoUp(vm.todo.value[2].id)
-        vm.selectTodo(vm.todo.value[0].id, false)
-        vm.removeTodo(vm.todo.value[2].id)
-        val saved = MainViewModel(app).todo.value
-        assertEquals(listOf("Stäng av ljud i spel" to false, "Kortare skärmtid" to true), saved.map { it.text to it.selected })
-    }
-
-    @Test fun ownListIsDoneOneAtATimeAndTheRestStays() = withList(
-        listOf(
-            Turns.call("open_settings", "page" to "sound"), Turns.done("Ljudet av"),
-            Turns.call("done", "success" to false, "summary" to "", "remaining" to "Finns inte"),
-            Turns.done("Klart"),
-        )
-    ) { screens, server ->
-        vm.addTodo("Ljud\nHoppa över mig\nOmöjligt\nSista")
-        vm.selectTodo(vm.todo.value[1].id, false)
-        vm.startList()
-        await("list", 60_000) { !vm.list.value.running }
-        assertEquals(listOf("DONE", "NEW", "PARTLY", "DONE"), vm.todo.value.map { it.status.name })
-        assertEquals("finished items are unticked, unfinished ones stay", listOf(false, false, true, false), vm.todo.value.map { it.selected })
-        assertEquals("Ljudet av", vm.todo.value[0].note)
-        assertEquals("Finns inte", vm.todo.value[2].note)
-        assertTrue("settings sound" in screens.done)
-        // Each item is its own conversation and only contains that item.
-        val prompts = List(server.requestCount) { org.json.JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("messages").getJSONObject(0).getString("content") }
-        assertTrue(prompts[0].contains("Ljud") && !prompts[0].contains("Sista"))
-        assertTrue(prompts.none { it.contains("Hoppa över mig") })
-        assertTrue(vm.list.value.spentUsd > 0)
-    }
-
-    @Test fun ownListStopsAtTheSharedCostLimitAndOnErrors() {
-        val expensive = org.json.JSONObject(Turns.done("dyrt")).put("usage", org.json.JSONObject().put("input_tokens", 499_000)).toString()
-        withList(listOf(expensive, Turns.done("får inte köras"))) { _, server ->
-            vm.setBudget(2f)
-            vm.addTodo("Ett\nTvå")
-            vm.startList()
-            await("list", 60_000) { !vm.list.value.running }
-            assertEquals("the limit covers the whole list", 1, server.requestCount)
-            assertTrue(vm.list.value.budgetHit)
-            assertEquals(listOf("DONE", "NEW"), vm.todo.value.map { it.status.name })
-            assertTrue(vm.todo.value[1].selected)
-        }
-        withList(emptyList()) { _, server ->
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(400).setBody("""{"error":{"message":"Your credit balance is too low"}}"""))
-            vm.addTodo("Tre")
-            vm.startList()
-            await("list", 60_000) { !vm.list.value.running }
-            assertEquals(1, server.requestCount)
-            assertTrue(vm.todo.value[1].note.contains("credit balance is too low"))
-            assertEquals(listOf("DONE", "FAILED", "NEW"), vm.todo.value.map { it.status.name })
-        }
-    }
-
-    @Test fun stopEndsTheWholeList() = withList(listOf(Turns.call("wait", "seconds" to 20), Turns.done("får inte köras"))) { _, server ->
-        vm.addTodo("Ett\nTvå")
-        vm.startList()
-        await("first request") { server.requestCount == 1 }
-        vm.stopAgent()
-        await("stopped") { !vm.list.value.running && !vm.agent.value.running }
-        assertEquals(1, server.requestCount)
-        assertEquals(listOf("PARTLY", "NEW"), vm.todo.value.map { it.status.name })
-        assertTrue(vm.todo.value.all { it.selected })
+    /** Written by an earlier version, where the list was done in this app. */
+    @Test fun oldListIsKeptUntilTheUserRemovesIt() {
+        val settings = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        settings.edit().putString("todo", """[{"id":1,"text":"Mörkt läge","selected":true,"status":"NEW","note":""},{"id":2,"text":"Kortare skärmtid","selected":false,"status":"DONE","note":"Klart"}]""").commit()
+        val updated = MainViewModel(app)
+        assertEquals(listOf("Mörkt läge", "Kortare skärmtid"), updated.oldList.value)
+        assertEquals(2, MainViewModel(app).oldList.value.size)
+        updated.removeOldList()
+        assertTrue(updated.oldList.value.isEmpty())
+        assertTrue(MainViewModel(app).oldList.value.isEmpty())
+        settings.edit().putString("todo", "inte json").commit()
+        assertTrue(MainViewModel(app).oldList.value.isEmpty())
+        settings.edit().remove("todo").commit()
     }
 
     @Test fun fasterPhoneMeasuresChangesAndUndoes() {
